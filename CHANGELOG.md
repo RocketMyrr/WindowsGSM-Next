@@ -3,6 +3,18 @@
 What changed in each version of WindowsGSM Next. The newest is first. Each version's section is also its release
 notes on GitHub, and the "What's new" text the app shows before you update.
 
+## 2.0.2
+
+- **Restarting a server that ignores its stop:** when a restart or stop had to force-close a game,
+  WindowsGSM now waits for it to actually exit before starting it again, so the old copy can't still be holding the
+  ports and files.
+- **Hang detection only watches servers that answer queries:** a server whose query port never answered (blocked,
+  or the game doesn't support it) was treated as frozen and restarted. Now a server is only judged hung after it
+  has answered at least once and then stopped.
+- **Let's Encrypt expiry shows in Health checks:** Let's Encrypt no longer emails before a certificate expires. If
+  renewal keeps failing, Health checks warns two weeks ahead, with the reason, and fails once it has expired.
+- Dependency updates: the plugin compiler (Roslyn 5.12), AWSSDK.S3, SSH.NET, Fido2, WebView2 and test packages.
+
 ## 2.0.1
 
 - **Start with Windows opened the old app instead:** when the old WindowsGSM's own start-on-boot (its scheduled
