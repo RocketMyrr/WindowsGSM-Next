@@ -78,6 +78,7 @@ namespace WindowsGSM.Engine.Services
             public DateTimeOffset LastCpuAt;
             public DateTimeOffset LastHealthProbe;
             public int HealthFailures;
+            public bool Answered; // the query answered at least once since this process started
             public string PlayersSignature = string.Empty;
             public IReadOnlyList<PlayerData> Players = Array.Empty<PlayerData>();
             public readonly List<ServerSample> History = new List<ServerSample>();
@@ -421,6 +422,11 @@ namespace WindowsGSM.Engine.Services
         private void CheckHealth(ServerInstance s, Process p, Watch w, bool? answered, DateTimeOffset now)
         {
             if (!Options.HealthChecks || answered == null) { return; }
+            // NEXT: only a game that has answered since it started can have stopped answering. One whose query never
+            // worked (a wrong query port, a game with it turned off, a Rust map still being generated) was killed every
+            // few minutes as "hung", until auto-restart gave up.
+            if (answered == true) { w.Answered = true; }
+            if (!w.Answered) { return; }
             DateTimeOffset started;
             try { started = p.StartTime; } catch { return; }
             if (now - started < Options.HealthGrace || now - w.LastHealthProbe < Options.HealthInterval) { return; }

@@ -87,6 +87,26 @@ public class LifecycleTests
     }
 
     [Fact]
+    public async Task A_restart_of_a_game_that_ignores_its_stop_kills_it_and_starts_again()
+    {
+        // The kill has to have finished before the start: the old process still holds its port until it's gone.
+        EngineFixture.CreateServer("256", mode: "stubborn", extraSettings: "stoptimeout=\"5\"");
+        using var engine = await EngineFixture.StartEngineAsync();
+        var s = engine.Servers.Get("256")!;
+        System.Diagnostics.Process? first = null;
+        try
+        {
+            await Run(engine.Lifecycle.Start("256"));
+            first = s.Process!;
+            await Run(engine.Lifecycle.Restart("256"));
+            Assert.True(first.HasExited);
+            Assert.Equal(ServerState.Running, s.State);
+            Assert.NotEqual(first.Id, s.Process!.Id);
+        }
+        finally { EngineFixture.KillQuietly(first); EngineFixture.KillQuietly(s.Process); }
+    }
+
+    [Fact]
     public async Task Kill_stops_it_immediately_and_is_not_reported_as_a_crash()
     {
         EngineFixture.CreateServer("243", autoRestart: true);

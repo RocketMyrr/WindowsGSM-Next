@@ -29,6 +29,22 @@ public static class MachineEndpoints
         }
     }
 
+    /// <summary>
+    /// NEXT: a Let's Encrypt certificate close to expiry means renewal keeps failing — Let's Encrypt no longer emails
+    /// about it, and the agent's log was the only other place it showed. Null while there's time left.
+    /// </summary>
+    internal static WindowsGSM.Engine.Services.ReadinessCheck? CertificateExpiry(DateTime notAfterUtc, DateTime nowUtc, string? lastError)
+    {
+        var left = notAfterUtc - nowUtc;
+        if (left > TimeSpan.FromDays(14)) { return null; }
+        string why = lastError != null ? $" The last renewal failed: {lastError}." : string.Empty;
+        return left <= TimeSpan.Zero
+            ? new("App", "HTTPS certificate", WindowsGSM.Engine.Services.CheckStatus.Fail,
+                $"The Let's Encrypt certificate expired on {notAfterUtc:yyyy-MM-dd}: browsers block the panel and linked machines can't connect securely.{why} Check that port 80 reaches this PC (Agent settings → Network), then restart the agent.")
+            : new("App", "HTTPS certificate", WindowsGSM.Engine.Services.CheckStatus.Warning,
+                $"The Let's Encrypt certificate expires on {notAfterUtc:yyyy-MM-dd} ({Math.Max(1, (int)left.TotalDays)} day(s) left) and hasn't renewed.{why} Check that port 80 reaches this PC (Agent settings → Network) — it renews by itself once it can.");
+    }
+
     public static void Map(RouteGroupBuilder api)
     {
         // The machine list: just this agent for now; a hub (Phase 5) adds the machines it relays.
@@ -82,11 +98,16 @@ public static class MachineEndpoints
         });
 
         // Machine readiness reveals folder paths, so it's admin-only.
-        machine.MapGet("/readiness", async (HttpContext http, AgentContext ctx, bool? network) =>
+        machine.MapGet("/readiness", async (HttpContext http, AgentContext ctx, IServiceProvider services, bool? network) =>
         {
             if (!ctx.CurrentUser(http)!.IsAdmin) { return ApiResults.Forbidden(); }
             var checks = (await ctx.Engine.Readiness.CheckMachineAsync(network ?? true)).ToList();
             checks.AddRange(PanelSafety(ctx));
+            if (services.GetService<CertificateService>() is { UsingAcme: true, Current: { } cert } certs
+                && CertificateExpiry(cert.NotAfter.ToUniversalTime(), DateTime.UtcNow, certs.LastRenewalError) is { } expiry)
+            {
+                checks.Add(expiry);
+            }
             if (StartupTask.LegacyTaskOn(global::WindowsGSM.Hosting.WgsmEnvironment.DataRoot))
             {
                 checks.Add(new("App", "Old app starts with Windows", WindowsGSM.Engine.Services.CheckStatus.Warning,

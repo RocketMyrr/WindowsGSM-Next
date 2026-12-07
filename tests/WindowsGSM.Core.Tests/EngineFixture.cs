@@ -28,10 +28,11 @@ internal static class EngineFixture
             public class FakeQuery : QueryTemplate
             {
                 private readonly bool _answers;
-                public FakeQuery(bool answers) { _answers = answers; }
+                private int _answersLeft; // "freezes": answers this many times, then never again (a game that hangs)
+                public FakeQuery(bool answers, int answersBeforeHanging = int.MaxValue) { _answers = answers; _answersLeft = answersBeforeHanging; }
                 public void SetAddressPort(string address, int port, int timeout = 5) { }
                 public Task<Dictionary<string, string>> GetInfo() => Task.FromResult<Dictionary<string, string>>(null);
-                public Task<string> GetPlayersAndMaxPlayers() => Task.FromResult(_answers ? "3/10" : null);
+                public Task<string> GetPlayersAndMaxPlayers() => Task.FromResult(_answers && _answersLeft-- > 0 ? "3/10" : null);
                 public Task<List<PlayerData>> GetPlayersData() => Task.FromResult(_answers
                     ? new List<PlayerData> { new PlayerData(1, "Alice"), new PlayerData(2, "Bob"), new PlayerData(3, "Cara") }
                     : null);
@@ -56,11 +57,12 @@ internal static class EngineFixture
                     string mode = serverData != null && serverData.CustomSettings.TryGetValue("test_mode", out var m) ? m : "long";
                     if (mode == "players") { QueryMethod = new FakeQuery(true); }
                     if (mode == "hung") { QueryMethod = new FakeQuery(false); }
+                    if (mode == "freezes") { QueryMethod = new FakeQuery(true, 1); }
                     if (mode == "a2s") { QueryMethod = new A2S(); }
                     if (mode == "steam") { AppId = "4000"; } // a Steam game (roll back)
                 }
 
-                // test_mode: "long" (runs ~2 min), "crash" (exits after ~2 s), "fail" (refuses to start)
+                // test_mode: "long" (runs ~2 min), "crash" (exits after ~2 s), "fail" (refuses to start), "stubborn" (ignores stop)
                 public async Task<Process> Start()
                 {
                     string mode = _serverData.CustomSettings.TryGetValue("test_mode", out var m) ? m : "long";
@@ -78,7 +80,12 @@ internal static class EngineFixture
                     return p;
                 }
 
-                public async Task Stop(Process p) { await Task.Run(() => { try { p.Kill(); } catch { } }); }
+                // "stubborn": the game ignores the stop (as a hung one would), so the engine has to kill it.
+                public async Task Stop(Process p)
+                {
+                    if (_serverData.CustomSettings.TryGetValue("test_mode", out var m) && m == "stubborn") { return; }
+                    await Task.Run(() => { try { p.Kill(); } catch { } });
+                }
 
                 // Install: asks for EULA consent through the legacy plugin prompt API, "downloads" (progress +
                 // a game.exe marker) and exits 0.

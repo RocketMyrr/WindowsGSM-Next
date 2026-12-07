@@ -246,7 +246,7 @@ public class SchedulerAndMonitorTests
     [Fact]
     public async Task A_server_that_stops_answering_its_query_is_killed_and_restarted()
     {
-        EngineFixture.CreateServer("208", mode: "hung", autoRestart: true);
+        EngineFixture.CreateServer("208", mode: "freezes", autoRestart: true); // answers once, then hangs
         using var engine = await EngineFixture.StartEngineAsync();
         engine.Monitor.Options.HealthChecks = true;
         engine.Monitor.Options.HealthGrace = TimeSpan.Zero;
@@ -258,6 +258,7 @@ public class SchedulerAndMonitorTests
         {
             await Run(engine.Lifecycle.Start("208"));
             first = s.Process;
+            await engine.Monitor.TickAsync(); // answers
             await engine.Monitor.TickAsync();
             await engine.Monitor.TickAsync(); // second silent probe → treated as hung
 
@@ -265,6 +266,29 @@ public class SchedulerAndMonitorTests
             await EngineFixture.WaitUntil(() => s.State == ServerState.Running && s.Process?.Id != first!.Id, "auto-restart after the hang");
         }
         finally { EngineFixture.KillQuietly(first); EngineFixture.KillQuietly(s.Process); }
+    }
+
+    [Fact]
+    public async Task A_server_whose_query_never_answered_is_not_treated_as_hung()
+    {
+        // A wrong query port, a game with its query off, a map still generating: silence from the start isn't a hang.
+        EngineFixture.CreateServer("250", mode: "hung", autoRestart: true);
+        using var engine = await EngineFixture.StartEngineAsync();
+        engine.Monitor.Options.HealthChecks = true;
+        engine.Monitor.Options.HealthGrace = TimeSpan.Zero;
+        engine.Monitor.Options.HealthInterval = TimeSpan.Zero;
+        engine.Monitor.Options.HealthFailuresBeforeRestart = 2;
+        var s = engine.Servers.Get("250")!;
+        try
+        {
+            await Run(engine.Lifecycle.Start("250"));
+            var p = s.Process!;
+            for (int i = 0; i < 4; i++) { await engine.Monitor.TickAsync(); }
+            await Task.Delay(500);
+            Assert.False(p.HasExited);
+            Assert.Equal(p.Id, s.Process?.Id);
+        }
+        finally { EngineFixture.KillQuietly(s.Process); }
     }
 
     [Fact]

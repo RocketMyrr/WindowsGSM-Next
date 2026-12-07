@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using WindowsGSM.Engine.Events;
 using WindowsGSM.Engine.Operations;
@@ -77,6 +78,9 @@ namespace WindowsGSM.Engine.Services
 
         /// <summary>Pause between stopping and starting again during a restart (legacy: 500 ms twice).</summary>
         public TimeSpan RestartPause { get; set; } = TimeSpan.FromMilliseconds(500);
+
+        /// <summary>How long a killed game gets to actually go (and let go of its port and files) before carrying on.</summary>
+        private static readonly TimeSpan KillWait = TimeSpan.FromSeconds(30);
 
         // ─────────────────────────────── Requests ───────────────────────────────
 
@@ -326,7 +330,7 @@ namespace WindowsGSM.Engine.Services
                 s.ClearProcessIf(p); // so the exit isn't treated as a crash
                 // NEXT: kill the whole process tree. Legacy killed only the top process, so a server launched
                 // through a batch file or wrapper left the actual game running.
-                try { if (!p.HasExited) { p.Kill(entireProcessTree: true); } } catch (Exception ex) { _log.Write(s.Id, $"[NOTICE] Kill: {ex.Message}"); }
+                try { if (!p.HasExited) { p.Kill(entireProcessTree: true); p.WaitForExit((int)KillWait.TotalMilliseconds); } } catch (Exception ex) { _log.Write(s.Id, $"[NOTICE] Kill: {ex.Message}"); }
             }
             ClearPidCache(s.Id);
             s.StartedAt = null;
@@ -658,6 +662,10 @@ namespace WindowsGSM.Engine.Services
             if (!p.HasExited)
             {
                 try { p.Kill(entireProcessTree: true); } catch { /* already gone */ }
+                // A kill takes a moment (seconds for a big game): until it's gone it still holds its port and files, and
+                // the start right after (a restart, an update) was refused as "its own game, still running".
+                using var waitFor = new CancellationTokenSource(KillWait);
+                try { await p.WaitForExitAsync(waitFor.Token).ConfigureAwait(false); } catch { /* still going: the start says so */ }
                 return false;
             }
             return true;

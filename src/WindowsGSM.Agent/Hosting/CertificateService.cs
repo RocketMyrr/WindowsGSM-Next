@@ -53,6 +53,9 @@ public sealed class CertificateService : IAsyncDisposable
     /// <summary>True for a CA-trusted certificate — the only case where HSTS may be sent.</summary>
     public bool Trusted { get; private set; }
 
+    /// <summary>Why the last renewal didn't work, or null (none tried, or it worked): shown by Health checks.</summary>
+    public string? LastRenewalError { get; private set; }
+
     public bool UsingAcme => _settings.AcmeEnabled && !string.IsNullOrWhiteSpace(_settings.AcmeDomain);
 
     /// <summary>
@@ -255,17 +258,24 @@ public sealed class CertificateService : IAsyncDisposable
         {
             if (!_acme.NeedsRenewal(_configDir, _settings.AcmeDomain)) { return; }
             _log($"Renewing the Let's Encrypt certificate for {_settings.AcmeDomain}.");
-            if (!await EnsureChallengeListenerAsync()) { _log("Renewal skipped — keeping the current certificate."); return; }
+            if (!await EnsureChallengeListenerAsync())
+            {
+                LastRenewalError = "port 80 couldn't be opened on this PC for Let's Encrypt's check";
+                _log("Renewal skipped — keeping the current certificate.");
+                return;
+            }
             var fresh = await _acme.EnsureCertificateAsync(_settings.AcmeDomain, _settings.AcmeEmail, _settings.AcmeStaging, _configDir, _challenges);
             if (fresh == null || !CanSign(fresh))
             {
-                _log($"Renewal failed ({_acme.LastError ?? "the new key isn't usable"}) — keeping the current certificate.");
+                LastRenewalError = _acme.LastError ?? "the new key isn't usable";
+                _log($"Renewal failed ({LastRenewalError}) — keeping the current certificate.");
                 fresh?.Dispose();
                 return;
             }
             var old = Current;
             Current = fresh;
             Trusted = !_settings.AcmeStaging;
+            LastRenewalError = null;
             _log($"Certificate renewed; valid until {fresh.NotAfter:yyyy-MM-dd}.");
             _ = Task.Delay(TimeSpan.FromMinutes(5)).ContinueWith(_ => old?.Dispose()); // let in-flight handshakes finish
         }
