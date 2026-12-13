@@ -109,7 +109,12 @@ function scheduleRetry() {
     retryTimer = setTimeout(connect, delay);
 }
 
+let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && !stopped && !socket) { retry = 0; clearTimeout(retryTimer); connect(); }
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (stopped) return;
+    // A phone that slept can lose the connection without the browser noticing: start a fresh one, which picks up where this was.
+    if (socket && Date.now() - hiddenAt > 60000) { socket.onclose = socket.onmessage = null; socket.close(); socket = null; }
+    if (!socket) { retry = 0; clearTimeout(retryTimer); connect(); }
 });
 window.addEventListener("online", () => { if (!stopped && !socket) { retry = 0; connect(); } });

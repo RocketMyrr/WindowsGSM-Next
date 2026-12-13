@@ -13,7 +13,7 @@ const TIPS = {
     "/notifications": ["notify", "The bell collects crashes, updates and automation results. Add a channel (Discord webhook and others) to get them on your phone too."],
     "/plugins": ["addons", "Plugins add games WindowsGSM doesn't know yet. Install from the list, or add your own .cs file; updates keep the previous version so you can roll back."],
     "/discord": ["notify", "The bot gives your Discord a control panel: /panel, /list and /stats. Only the Discord users you list here can press its buttons, and only for the servers you pick."],
-    "/users": ["users", "Give friends their own sign-in instead of sharing yours. Operators run servers; Viewers only look; access can be limited to particular servers."],
+    "/users": ["users", "Give friends their own sign-in instead of sharing yours. Operators run every server; Viewers only look; a Member gets only the servers you pick."],
     "/machines": ["machines", "Several PCs? Make one the hub and connect the others — every server, one panel. A machine that goes offline keeps running its servers."],
     "/logs": ["trouble", "Everything WindowsGSM did and every error, newest first. The Activity tab shows who did what; Crash logs keep each crash's details."],
     "/storage": ["drives", "What each server takes, and safe clean-up of old logs, crash dumps and unfinished downloads. Running out of room? A server's ⋯ menu can move its files to another drive."],

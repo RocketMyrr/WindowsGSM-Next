@@ -154,10 +154,21 @@ public sealed class SelfUpdate : IDisposable
     /// </summary>
     public string? BusyWith()
     {
-        var running = _ctx.Engine.Jobs.Snapshot().Where(j => j.Status == WindowsGSM.Engine.Operations.JobStatus.Running).Select(j => j.Title).ToList();
+        var running = RunningJobs();
         return running.Count == 0 ? null
-            : $"Wait for {(running.Count == 1 ? "this" : "these")} to finish first — restarting WindowsGSM now would cut {(running.Count == 1 ? "it" : "them")} off: {string.Join(", ", running.Take(5))}{(running.Count > 5 ? "…" : "")}.";
+            : $"Wait for {(running.Count == 1 ? "this" : "these")} to finish first — restarting WindowsGSM now would cut {(running.Count == 1 ? "it" : "them")} off: {List(running)}.";
     }
+
+    private List<string> RunningJobs() =>
+        _ctx.Engine.Jobs.Snapshot().Where(j => j.Status == WindowsGSM.Engine.Operations.JobStatus.Running).Select(j => j.Title).ToList();
+
+    private static string List(List<string> jobs) => $"{string.Join(", ", jobs.Take(5))}{(jobs.Count > 5 ? "…" : "")}";
+
+    /// <summary>What an update that's ready waits for before it restarts the agent, or null.</summary>
+    public string? WaitingFor { get; private set; }
+    /// <summary>How long it waits for running jobs, and how often it looks (tests shorten them).</summary>
+    public TimeSpan JobWait { get; set; } = TimeSpan.FromMinutes(30);
+    public TimeSpan JobWaitStep { get; set; } = TimeSpan.FromSeconds(2);
 
     /// <summary>Downloads, verifies and unpacks the latest release, then hands over to the launcher. Returns an error or null.</summary>
     public async Task<string?> ApplyAsync(Func<Task> stopAgent)
@@ -180,6 +191,17 @@ public sealed class SelfUpdate : IDisposable
             await Task.Run(() => Unpack(zip, release.Version));
             try { File.Delete(zip); } catch { /* next time */ }
 
+            // NEXT: a job that started during the download (a scheduled game update or backup) was cut off by the restart,
+            // which left its server stopped. It gets to finish first.
+            var giveUp = DateTime.UtcNow + JobWait;
+            while (RunningJobs() is { Count: > 0 } running)
+            {
+                if (DateTime.UtcNow > giveUp) { throw new InvalidOperationException($"WindowsGSM {release.Version} wasn't installed: other jobs kept running ({List(running)}), and the restart would have cut them off. Update again once they're done."); }
+                WaitingFor = List(running);
+                await Task.Delay(JobWaitStep);
+            }
+            WaitingFor = null;
+
             State = UpdateState.Restarting;
             _log($"Updating to {release.Version}: restarting the agent (game servers keep running).");
             HandOver(new[] { "--switch", release.Version }, stopAgent);
@@ -192,7 +214,7 @@ public sealed class SelfUpdate : IDisposable
             _log($"Update failed: {ex.Message}");
             return ex.Message;
         }
-        finally { _busy.Release(); }
+        finally { WaitingFor = null; _busy.Release(); }
     }
 
     public string? Rollback(Func<Task> stopAgent)

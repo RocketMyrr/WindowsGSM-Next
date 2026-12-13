@@ -275,6 +275,74 @@ public class BackupTests
     }
 
     [Fact]
+    public async Task A_file_in_use_outside_the_server_folder_is_kept_by_a_restore_too()
+    {
+        EngineFixture.CreateServer("161");
+        ResetBackups("161");
+        Write("161", "a.txt", "a");
+        string outside = Path.Combine(Path.GetTempPath(), "wgsm-ext-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(outside);
+        string world = Path.Combine(outside, "world.db"), map = Path.Combine(outside, "map.dat");
+        File.WriteAllText(world, "live world");
+        File.WriteAllText(map, "old map");
+        Settings("161", s => s.ExternalLocations = new List<string> { outside });
+        using var engine = await EngineFixture.StartEngineAsync();
+        try
+        {
+            using (new FileStream(world, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { Assert.Equal(JobStatus.Succeeded, (await Run(engine.Backups.Backup("161"))).Status); }
+            File.WriteAllText(map, "new map");
+            Assert.Equal(JobStatus.Succeeded, (await Run(engine.Backups.Restore("161", engine.Backups.List("161").Single().Name))).Status);
+            Assert.Equal("old map", File.ReadAllText(map));
+            Assert.Equal("live world", File.ReadAllText(world));
+        }
+        finally { TestData.DeleteDirectory(outside); }
+    }
+
+    [Fact]
+    public async Task A_restore_never_deletes_the_backups_it_came_from()
+    {
+        EngineFixture.CreateServer("162");
+        ResetBackups("162");
+        Write("162", "a.txt", "a");
+        string inside = Files("162", "my-backups");
+        Assert.Contains("somewhere else", BackupSettings.LocationProblem("162", inside, Array.Empty<string>()));
+        Assert.Contains("somewhere else", BackupSettings.LocationProblem("162", @"D:\Saves\old", new[] { @"D:\Saves" }));
+        Assert.Null(BackupSettings.LocationProblem("162", @"D:\Saves-old", new[] { @"D:\Saves" }));
+        Settings("162", s => s.Location = inside); // set by an older version, which allowed it
+        using var engine = await EngineFixture.StartEngineAsync();
+        await Run(engine.Backups.Backup("162"));
+        await Run(engine.Backups.Backup("162"));
+
+        var restored = await Run(engine.Backups.Restore("162", engine.Backups.List("162").First().Name));
+        Assert.Equal(JobStatus.Failed, restored.Status);
+        Assert.Contains("Not restored", restored.Error);
+        Assert.Equal(2, engine.Backups.List("162").Count);
+        Assert.Equal("a", File.ReadAllText(Files("162", "a.txt")));
+    }
+
+    [Fact]
+    public async Task A_restore_that_fails_at_its_last_step_still_puts_the_files_back()
+    {
+        EngineFixture.CreateServer("163");
+        ResetBackups("163");
+        Write("163", "world.dat", "backed up");
+        using var engine = await EngineFixture.StartEngineAsync();
+        await Run(engine.Backups.Backup("163"));
+        Write("163", "world.dat", "current");
+
+        // Putting the admin-only settings back is the last step; the config can't be written (its temp file's name is taken).
+        Directory.CreateDirectory(ServerPath.GetServersConfigs("163", "WindowsGSM.cfg.tmp"));
+        try
+        {
+            var result = await Run(engine.Backups.Restore("163", engine.Backups.List("163").Single().Name, includeConfig: true, keepSettings: ServerScripts.AdminKeys));
+            Assert.Equal(JobStatus.Failed, result.Status);
+            Assert.Equal("current", File.ReadAllText(Files("163", "world.dat")));
+            Assert.Empty(Directory.GetDirectories(ServerPath.GetServers("163"), "*.wgsm-old-*"));
+        }
+        finally { Directory.Delete(ServerPath.GetServersConfigs("163", "WindowsGSM.cfg.tmp")); }
+    }
+
+    [Fact]
     public async Task A_crash_restart_right_after_a_backup_doesnt_make_another()
     {
         EngineFixture.CreateServer("230");

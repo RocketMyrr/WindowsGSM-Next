@@ -2,7 +2,7 @@
 // or remove them. On a machine that reports to a hub: where it reports, and leaving. A machine is one or the
 // other — a hub, or a member of one hub.
 
-import { h, icon, clear, append, timeAgo, copyText, timeUntil } from "../dom.js";
+import { h, icon, clear, append, redraw, timeAgo, copyText, timeUntil } from "../dom.js";
 import { get, post, patch, del } from "../api.js";
 import { store } from "../store.js";
 import { setCrumbs } from "../shell.js";
@@ -110,7 +110,8 @@ export default async function machines(host, { scope }) {
         linkPanel.hidden = !linkPanel.firstChild;
     }
 
-    function paintList() {
+    const paintList = () => redraw(list, drawList);
+    function drawList() {
         clear(list);
         const all = [...store.machines.values()];
         for (const m of all) list.append(machineRow(m));

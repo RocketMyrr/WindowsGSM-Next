@@ -9,9 +9,9 @@
 /* ─────────────────────────── Sidebar ─────────────────────────── */
 
 .sidebar {
-    position: sticky; top: 0; height: 100vh;
+    position: sticky; top: 0; height: 100vh; height: 100dvh; overflow-y: auto;
     display: flex; flex-direction: column; gap: 6px;
-    padding: 16px 12px;
+    padding: 16px 12px 0;
     background: var(--surface);
     border-right: 1px solid var(--line-soft);
     z-index: 40;
@@ -51,7 +51,8 @@
 .nav a[aria-current="page"]::before { content: ""; position: absolute; left: -12px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
 .nav a .count-badge { margin-left: auto; }
 
-.sidebar-foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
+/* Stays in reach when the window is too short for the whole list. */
+.sidebar-foot { position: sticky; bottom: 0; margin-top: auto; padding: 8px 0 16px; background: var(--surface); }
 .me-card { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border: 0; border-radius: var(--r); background: transparent; color: var(--text); cursor: pointer; text-align: left; }
 .me-card:hover { background: var(--hover); }
 .avatar { width: 32px; height: 32px; flex: none; border-radius: 50%; display: grid; place-items: center; background: #7c3aed; color: #fff; font-weight: 750; font-size: 13px; text-transform: uppercase; }
@@ -72,7 +73,7 @@
 .topbar .menu-toggle { display: none; }
 .topbar .btn, .topbar .palette-trigger { flex-shrink: 0; } /* a long server name is shortened, never the buttons */
 .crumbs { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-sm); color: var(--text-3); }
-.crumbs a { color: var(--text-2); }
+.crumbs a { color: var(--text-2); flex-shrink: 0; max-width: 140px; }
 .crumbs .ico { width: 14px; height: 14px; }
 .crumbs b { color: var(--text); font-weight: 650; }
 
@@ -85,7 +86,7 @@
 
 .jobs-button, .bell-button { position: relative; }
 .jobs-button .count-badge, .bell-button .count-badge { position: absolute; top: -5px; right: -5px; }
-.bell-button .count-badge { background: var(--rose); }
+.bell-button .count-badge { background: #e11d48; }
 
 .content { width: 100%; max-width: var(--content-max); margin: 0 auto; padding: 24px 24px 64px; animation: fade-up var(--t) var(--ease); }
 .page-head { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 22px; }
@@ -159,11 +160,12 @@
 
 @media (max-width: 980px) {
     .app { grid-template-columns: minmax(0, 1fr); }
-    .sidebar { position: fixed; left: 0; top: 0; bottom: 0; width: min(var(--sidebar-w), 86vw); transform: translateX(-102%); transition: transform var(--t) var(--ease); box-shadow: var(--shadow-3); }
-    .app.nav-open .sidebar { transform: none; }
+    .sidebar { position: fixed; left: 0; top: 0; bottom: 0; width: min(var(--sidebar-w), 86vw); transform: translateX(-102%); visibility: hidden; transition: transform var(--t) var(--ease), visibility var(--t); box-shadow: var(--shadow-3); }
+    .app.nav-open .sidebar { transform: none; visibility: visible; }
     .app.nav-open::after { content: ""; position: fixed; inset: 0; z-index: 35; background: rgba(3, 4, 8, 0.5); }
     .topbar { padding: 0 16px; }
     .topbar .menu-toggle { display: inline-flex; }
+    .crumbs .crumb-parent, .crumbs > .ico:first-child, .crumbs .crumb-parent + .ico { display: none; } /* room for the page's own name */
     .content { padding: 18px 16px 48px; }
     .page-head h1 { font-size: var(--fs-xl); }
     .auth { grid-template-columns: minmax(0, 1fr); }
@@ -172,7 +174,6 @@
 
 @media (max-width: 600px) {
     .conn .conn-text { display: none; }
-    .crumbs .crumb-parent { display: none; }
     .page-head .actions { margin-left: 0; width: 100%; }
     .dialog-foot { flex-wrap: wrap; }
     .dialog-foot .btn { flex: 1; }
@@ -182,7 +183,6 @@
     .topbar { gap: 8px; }
     .topbar .btn.primary { width: 32px; padding: 0; }
     .topbar .btn.primary span:not(.ico) { display: none; }
-    .crumbs > .ico:first-child, .crumbs .crumb-parent + .ico { display: none; }
     .kpi-value { font-size: 20px; }
 }
 

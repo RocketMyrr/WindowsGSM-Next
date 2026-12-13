@@ -199,7 +199,9 @@ namespace WindowsGSM.Engine.Backups
 
                 // Never back up the backup folder into itself if it lives inside serverfiles.
                 string locationFull = Path.GetFullPath(location).TrimEnd('\\') + "\\";
-                bool Skip(string file) => file.StartsWith(locationFull, StringComparison.OrdinalIgnoreCase);
+                string? secondFull = string.IsNullOrWhiteSpace(settings.CopyTo) ? null : Path.GetFullPath(Environment.ExpandEnvironmentVariables(settings.CopyTo.Trim())).TrimEnd('\\') + "\\";
+                bool Skip(string file) => file.StartsWith(locationFull, StringComparison.OrdinalIgnoreCase)
+                    || (secondFull != null && file.StartsWith(secondFull, StringComparison.OrdinalIgnoreCase));
 
                 if (whole)
                 {
@@ -456,10 +458,11 @@ namespace WindowsGSM.Engine.Backups
             s.SetState(ServerState.Restoring);
             _log.Write(s.Id, $"Action: Restore Backup ({Path.GetFileName(archive)})");
 
-            string serverDir = Path.GetFullPath(ServerPath.GetServers(s.Id));
-            string staging = Path.Combine(serverDir, $".restore-staging-{DateTime.Now:yyyyMMddHHmmss}");
-            var swapped = new List<(string target, string? old)>();
+            // NEXT: next to the real files, which may be on another drive: unpacking needs the space there (the server was
+            // often moved because this drive is full), and swapping them in is then a rename instead of a copy.
             string stamp = DateTime.Now.ToString("yyyyMMddHHmmss");
+            string staging = Path.Combine(Path.GetDirectoryName(ServerLocation.RealPath(s.Id))!, StagingPrefix(s.Id) + stamp);
+            var swapped = new List<(string target, string? old)>();
             try
             {
                 job.Report(0, "Extracting backup");
@@ -470,6 +473,20 @@ namespace WindowsGSM.Engine.Backups
                 job.Report(60, "Checking contents");
                 var plan = Plan(s.Id, staging, includeConfig);
                 if (plan.Count == 0) { return "The backup doesn't contain anything this server can restore."; }
+                // Backups kept inside what's about to be replaced would go with it — this one included.
+                var settings = BackupSettings.Load(s.Id);
+                foreach (string place in new[] { settings.ResolveLocation(), settings.CopyTo }.Where(f => !string.IsNullOrWhiteSpace(f)))
+                {
+                    string folder = Path.GetFullPath(Environment.ExpandEnvironmentVariables(place.Trim())), link = ServerLocation.LinkPath(s.Id);
+                    string real = ServerLocation.Within(folder, link) ? ServerLocation.RealPath(s.Id) + folder[link.Length..] : folder;
+                    if (plan.Any(i => ServerLocation.Within(real, i.Target)))
+                    {
+                        string problem = $"Not restored: this server's backups are kept in {folder}, inside the files this would replace, so they'd be deleted. " +
+                            "Move that folder somewhere else, choose the new place in the server's backup settings, then restore again.";
+                        _log.Write(s.Id, "[ERROR] " + problem);
+                        return problem;
+                    }
+                }
 
                 job.Report(70, "Restoring files");
                 foreach (var item in plan)
@@ -489,19 +506,20 @@ namespace WindowsGSM.Engine.Backups
                 int keptFiles = KeepSkipped(staging, ServerLocation.RealPath(s.Id), swapped);
                 if (keptFiles > 0) { _log.Write(s.Id, $"Kept the current copy of {keptFiles} file(s) the backup didn't have (they were in use when it was made)."); }
 
-                // All in — discard what was replaced.
-                foreach (var (_, old) in swapped) { if (old != null) { DeleteQuietly(old); } }
                 if (kept != null)
                 {
                     foreach (var (key, value) in kept) { ServerConfig.SetSetting(s.Id, key, value); }
                     s.ReloadConfig();
                 }
+                // Last, once nothing can fail any more: discard what was replaced (rolling back needs it).
+                foreach (var (_, old) in swapped) { if (old != null) { DeleteQuietly(old); } }
                 _log.Write(s.Id, "Server: Restored");
                 return null;
             }
             catch (Exception ex)
             {
                 // Roll back: put every original back where it was.
+                bool back = true;
                 for (int i = swapped.Count - 1; i >= 0; i--)
                 {
                     var (target, old) = swapped[i];
@@ -510,10 +528,10 @@ namespace WindowsGSM.Engine.Backups
                         DeleteQuietly(target);
                         if (old != null) { Move(old, target); }
                     }
-                    catch (Exception rollbackEx) { _log.Write(s.Id, $"[ERROR] Rollback of {target} failed: {rollbackEx.Message}"); }
+                    catch (Exception rollbackEx) { back = false; _log.Write(s.Id, $"[ERROR] Rollback of {target} failed: {rollbackEx.Message}{(old != null ? $" Your previous files are in {old}." : string.Empty)}"); }
                 }
                 _log.Write(s.Id, "Server: Fail to restore backup");
-                _log.Write(s.Id, "[ERROR] " + ex.Message + (swapped.Count > 0 ? " — your previous files were put back." : string.Empty));
+                _log.Write(s.Id, "[ERROR] " + ex.Message + (swapped.Count > 0 && back ? " — your previous files were put back." : string.Empty));
                 if (ex is OperationCanceledException) { throw; }
                 return ex.Message;
             }
@@ -525,18 +543,23 @@ namespace WindowsGSM.Engine.Backups
         }
 
         /// <summary>
-        /// Files the backup left out because they were in use: the server's copy from before the restore is put back,
-        /// so restoring a whole folder doesn't lose them. Returns how many.
+        /// Files the backup left out because they were in use: the copy from before the restore is put back, so restoring
+        /// a whole folder doesn't lose them — in the server's files and in its folders elsewhere. Copied, not moved: a
+        /// failure after this still rolls back to everything. Returns how many.
         /// </summary>
         private static int KeepSkipped(string staging, string serverFiles, List<(string target, string? old)> swapped)
         {
             string file = Path.Combine(staging, ManifestName);
             if (!File.Exists(file)) { return 0; }
-            var skipped = JsonConvert.DeserializeObject<Manifest>(File.ReadAllText(file))?.Skipped ?? new List<string>();
+            var manifest = JsonConvert.DeserializeObject<Manifest>(File.ReadAllText(file)) ?? new Manifest();
             int kept = 0;
-            foreach (string entry in skipped.Where(e => e.StartsWith("serverfiles/", StringComparison.OrdinalIgnoreCase)))
+            foreach (string entry in manifest.Skipped)
             {
-                if (!TryJail(serverFiles, entry["serverfiles/".Length..], out string target) || File.Exists(target)) { continue; }
+                // "serverfiles/world/a.db", or "external/0/a.db" in the first folder outside the server.
+                var parts = entry.Split('/', 3);
+                string? home = parts[0] == "serverfiles" ? serverFiles
+                    : parts[0] == "external" && parts.Length == 3 ? manifest.External.FirstOrDefault(x => !x.IsFile && x.Index.ToString(CultureInfo.InvariantCulture) == parts[1])?.Path : null;
+                if (home == null || !TryJail(home, parts[0] == "external" ? parts[2] : entry["serverfiles/".Length..], out string target) || File.Exists(target)) { continue; }
                 foreach (var (t, old) in swapped)
                 {
                     string root = t.TrimEnd('\\');
@@ -544,7 +567,7 @@ namespace WindowsGSM.Engine.Backups
                     string from = old.TrimEnd('\\') + target[root.Length..];
                     if (!File.Exists(from)) { break; }
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                    File.Move(from, target);
+                    File.Copy(from, target);
                     kept++;
                     break;
                 }
@@ -675,6 +698,9 @@ namespace WindowsGSM.Engine.Backups
             }
             catch { return false; }
         }
+
+        /// <summary>A restore's unpacking folder starts with this: next to the server's files, where other servers may keep theirs.</summary>
+        public static string StagingPrefix(string id) => $".restore-staging-{id}-";
 
         private static void Move(string from, string to)
         {

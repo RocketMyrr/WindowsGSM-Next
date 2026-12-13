@@ -73,10 +73,14 @@ public class ReleaseTests
     private sealed class FakeFeed : HttpMessageHandler
     {
         public readonly Dictionary<string, byte[]> Files = new();
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
-            Task.FromResult(Files.TryGetValue(request.RequestUri!.ToString(), out var b)
+        public Action? OnRequest;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            OnRequest?.Invoke();
+            return Task.FromResult(Files.TryGetValue(request.RequestUri!.ToString(), out var b)
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(b) }
                 : new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
     }
 
     private static byte[] Package(string version, bool withLauncher = true)
@@ -167,6 +171,41 @@ public class ReleaseTests
             Assert.Equal(new[] { "--switch 2.0.1" }, handovers); // passed as separate arguments, never one built string
         }
         finally { _f.Context.Settings.UpdatePrerelease = false; WindowsGSM.Core.Tests.TestData.DeleteDirectory(root); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_job_that_starts_during_the_download_is_not_cut_off(bool neverEnds)
+    {
+        var (update, feed, root, handovers) = Updater();
+        var done = new TaskCompletionSource();
+        try
+        {
+            byte[] zip = Package("2.0.1");
+            feed.Files["https://feed/z.zip"] = zip;
+            feed.Files["https://feed/z.sha256"] = Encoding.ASCII.GetBytes(Convert.ToHexString(SHA256.HashData(zip)));
+            update.FeedOverride = _ => Task.FromResult<IReadOnlyList<AppRelease>>(new[] { new AppRelease("2.0.1", "2.0.1", null, "https://feed/z.zip", "https://feed/z.sha256", zip.Length, null, false) });
+            update.JobWaitStep = TimeSpan.FromMilliseconds(20);
+            if (neverEnds) { update.JobWait = TimeSpan.FromMilliseconds(200); }
+            await update.CheckAsync();
+            // Starts while it downloads: after the first check for running jobs.
+            feed.OnRequest = () => { feed.OnRequest = null; _f.Context.Engine.Jobs.Start("update", null, "Update Rust", async _ => { await done.Task; return null; }); };
+
+            var applying = update.ApplyAsync(() => Task.CompletedTask);
+            if (neverEnds)
+            {
+                Assert.Contains("Update Rust", await applying.WaitAsync(TimeSpan.FromSeconds(20)));
+                Assert.Empty(handovers);
+                return;
+            }
+            await WindowsGSM.Core.Tests.EngineFixture.WaitUntil(() => update.WaitingFor?.Contains("Update Rust") == true, "the update to wait");
+            Assert.Empty(handovers);
+            done.SetResult();
+            Assert.Null(await applying.WaitAsync(TimeSpan.FromSeconds(20)));
+            Assert.Single(handovers);
+        }
+        finally { done.TrySetResult(); WindowsGSM.Core.Tests.TestData.DeleteDirectory(root); }
     }
 
     [Fact]

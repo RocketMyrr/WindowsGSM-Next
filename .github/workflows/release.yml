@@ -38,8 +38,14 @@ jobs:
           fetch-depth: 0 # release notes compare with the previous tag
 
       - uses: actions/setup-dotnet@v6
+        id: dotnet
         with:
           dotnet-version: "10.0.x"
+
+      # The release carries its own .NET, in the newest version its SDK knows. The machine's own SDK may be of a
+      # higher major but older, and would win — with a .NET 10 that lacks the latest security fixes.
+      - name: Build with the SDK just installed
+        run: dotnet new globaljson --sdk-version "${{ steps.dotnet.outputs.dotnet-version }}" --force
 
       - name: Work out the version
         id: version

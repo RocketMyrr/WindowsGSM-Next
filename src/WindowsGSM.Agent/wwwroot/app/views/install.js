@@ -5,7 +5,7 @@ import { h, icon, clear, append, gameLabel, gameTile, debounce } from "../dom.js
 import { get, post } from "../api.js";
 import { store, key } from "../store.js";
 import { setCrumbs } from "../shell.js";
-import { navigate, serverPath, setLeaveGuard } from "../router.js";
+import { navigate, serverPath } from "../router.js";
 import { field, input, select, segmented, empty, loading, toastError, progressBar, setProgress, busy, confirm } from "../ui.js";
 import { runAction } from "../actions.js";
 import { installMachines, isAdmin } from "../perms.js";
@@ -37,16 +37,20 @@ export default async function install(host, { scope, query }) {
     }
 
     // ── Step 1 ──
+    let preselect = query.get("game"); // from a plugin or template: straight to step 2, once
     async function chooseGame() {
+        const asked = machine;
         paintSteps(0);
         clear(body).append(loading("Loading games…"));
         let games;
         const picker = targets.length > 1
             ? machinePicker(machine, m => { machine = m; history.replaceState({}, "", "/install?machine=" + encodeURIComponent(m)); chooseGame(); }, { only: targets.map(m => m.id), label: "Install on" })
             : null;
-        try { games = await store.loadGames(machine); } catch (e) { clear(body).append(picker || "", empty("warn", "Couldn't load the game list", e.message)); return; }
-        const preselect = query.get("game");
-        if (preselect) { const g = games.find(x => x.name === preselect); if (g) return nameIt(g); }
+        try { games = await store.loadGames(machine); } catch (e) { if (asked === machine) clear(body).append(picker || "", empty("warn", "Couldn't load the game list", e.message)); return; }
+        if (asked !== machine) return; // another machine was picked meanwhile
+        const wanted = games.find(x => x.name === preselect);
+        preselect = null;
+        if (wanted) return nameIt(wanted);
 
         let kind = "all";
         let search = "";
@@ -181,7 +185,6 @@ export default async function install(host, { scope, query }) {
             h("div", { class: "row" }, h("div", { class: "install-tile" }, tile), h("div", { class: "grow" }, title, stage), pct),
             bar, question, log, actions);
         clear(body).append(card);
-        setLeaveGuard(null);
 
         function paint(j) {
             if (!j) return;

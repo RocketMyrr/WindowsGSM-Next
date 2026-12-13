@@ -3,7 +3,7 @@
 import { post, get, onUnauthorized } from "./api.js";
 import { store } from "./store.js";
 import * as live from "./live.js";
-import { navigate, currentPath } from "./router.js";
+import { navigate, currentPath, mayLeave } from "./router.js";
 import { toast } from "./ui.js";
 
 let unmount = null;
@@ -12,6 +12,7 @@ let unmount = null;
 export function onSignedOut(fn) { unmount = fn; }
 
 export async function signOut() {
+    if (!(await mayLeave())) return;
     try { await post("/auth/logout"); } catch { /* already gone */ }
     endSession("/login");
 }

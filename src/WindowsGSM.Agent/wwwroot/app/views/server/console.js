@@ -63,7 +63,7 @@ export default async function consoleTab(host, { id, machine, key, server, scope
     let stick = true;          // follow new output while the view is at the bottom
     let filter = "";
     let lineCount = 0;
-    const history = loadHistory(id);
+    const history = loadHistory(key);
     let historyIndex = history.length;
 
     host.append(h("div", { class: "console" },
@@ -130,7 +130,7 @@ export default async function consoleTab(host, { id, machine, key, server, scope
         sendBtn.classList.add("busy");
         try {
             const res = await post(srv(machine, id, "/console"), { command: text, preferRcon: route === "rcon" });
-            if (history[history.length - 1] !== text) { history.push(text); if (history.length > 100) history.shift(); saveHistory(id, history); }
+            if (history[history.length - 1] !== text) { history.push(text); if (history.length > 100) history.shift(); saveHistory(key, history); }
             historyIndex = history.length;
             cmd.value = "";
             addLine(`› ${text}${res.route && res.route !== "Embedded" ? `   (${res.route})` : ""}`, res.sent ? "cmd" : "err");
@@ -188,8 +188,8 @@ export default async function consoleTab(host, { id, machine, key, server, scope
 
     paintState();
     try { await load(); } catch (e) { addLine("Couldn't load the console: " + e.message, "err"); }
-    if (isRunning(server())) cmd.focus();
+    if (isRunning(server()) && scope.alive && matchMedia("(pointer: fine)").matches) cmd.focus(); // on a phone it would open the keyboard over the output
 }
 
-function loadHistory(id) { try { return JSON.parse(sessionStorage.getItem("wgsm-cmd-" + id) || "[]"); } catch { return []; } }
-function saveHistory(id, list) { try { sessionStorage.setItem("wgsm-cmd-" + id, JSON.stringify(list)); } catch { /* private mode */ } }
+function loadHistory(key) { try { return JSON.parse(sessionStorage.getItem("wgsm-cmd-" + key) || "[]"); } catch { return []; } }
+function saveHistory(key, list) { try { sessionStorage.setItem("wgsm-cmd-" + key, JSON.stringify(list)); } catch { /* private mode */ } }

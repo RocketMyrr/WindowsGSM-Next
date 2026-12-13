@@ -11,7 +11,7 @@ import { openFolderButton } from "../../places.js";
 const TEXT_EXT = /\.(cfg|ini|txt|json|xml|yml|yaml|properties|conf|config|lua|cs|js|log|md|bat|cmd|ps1|sh|toml|csv|vdf|acf)$/i;
 
 export default async function filesTab(host, { id, machine, key, scope }) {
-    let path = sessionStorage.getItem("wgsm-files-" + id) || "";
+    let path = sessionStorage.getItem("wgsm-files-" + key) || "";
     const crumbs = h("nav", { class: "file-crumbs", "aria-label": "Folder" });
     const listHost = h("div", { class: "file-list" });
     const uploads = h("div", { class: "uploads" });
@@ -43,7 +43,7 @@ export default async function filesTab(host, { id, machine, key, scope }) {
         try {
             const folder = await get(srv(machine, id, "/files?path=" + encodeURIComponent(to)));
             path = folder.path;
-            sessionStorage.setItem("wgsm-files-" + id, path);
+            sessionStorage.setItem("wgsm-files-" + key, path);
             paintCrumbs();
             paintList(folder.entries);
         } catch (e) {
@@ -77,7 +77,7 @@ export default async function filesTab(host, { id, machine, key, scope }) {
                 h("button", { class: "btn ghost sm icon-only", "aria-label": `Actions for ${e.name}`, onclick: ev => { ev.stopPropagation(); rowMenu(ev.currentTarget, e, rel); } }, icon("more")));
             const open = () => e.isDirectory ? load(rel) : openFile(rel, e);
             row.addEventListener("click", open);
-            row.addEventListener("keydown", ev => { if (ev.key === "Enter") open(); });
+            row.addEventListener("keydown", ev => { if (ev.key === "Enter" && ev.target === row) open(); });
             rows.push(row);
         }
         listHost.append(...rows);
@@ -183,9 +183,11 @@ export default async function filesTab(host, { id, machine, key, scope }) {
         area.focus();
 
         const dirty = () => area.value !== original;
+        let numbered = 0;
         function paintGutter() {
             const lines = area.value.split("\n").length;
-            if (gutter.childElementCount !== lines) gutter.textContent = Array.from({ length: lines }, (_, i) => i + 1).join("\n");
+            if (numbered !== lines) gutter.textContent = Array.from({ length: lines }, (_, i) => i + 1).join("\n");
+            numbered = lines;
         }
         function changed() {
             saveBtn.disabled = !dirty() || file.readOnly;
@@ -234,7 +236,6 @@ export default async function filesTab(host, { id, machine, key, scope }) {
             panel.hidden = false;
             load();
         }
-        scope.add(() => setLeaveGuard(null));
     }
 
     await load();

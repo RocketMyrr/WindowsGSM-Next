@@ -81,7 +81,7 @@ const TOPICS = [
         "Friends on the same network join with this PC's local address; everyone else with your public address.",
     ], []],
 
-    ["players", "Player counts", "players", "a2s query players count browser steam zero", [
+    ["player-counts", "Player counts", "players", "a2s query players count browser steam zero", [
         "WindowsGSM asks the game for players on its query port. If counts stay empty, the Players tab says why — often the game answers on a different port than its settings say; WindowsGSM looks for it and tells you which.",
         "Who played and for how long is on the Players tab too.",
     ], []],

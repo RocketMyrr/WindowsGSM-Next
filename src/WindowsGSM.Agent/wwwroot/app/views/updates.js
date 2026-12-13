@@ -46,7 +46,7 @@ export function updatesPanel(machine, scope) {
                 : "You're up to date.";
         const bar = progressBar(u.percent ?? null);
         if (u.state === "Downloading") setProgress(bar, u.percent ?? 0);
-        const doing = { Downloading: `Downloading ${u.latest}… ${u.percent ?? 0}%`, Installing: "Unpacking and checking…", Restarting: "Restarting the agent — game servers keep running. This page reconnects by itself." }[u.state];
+        const doing = { Downloading: `Downloading ${u.latest}… ${u.percent ?? 0}%`, Installing: u.waitingFor ? `Ready — waiting for this to finish before the restart: ${u.waitingFor}` : "Unpacking and checking…", Restarting: "Restarting the agent — game servers keep running. This page reconnects by itself." }[u.state];
 
         const check = h("button", { class: "btn sm", disabled: busyState, onclick: e => busy(e.currentTarget, async () => paint(await post(base(machine) + "/check")), "Couldn't check") }, icon("refresh"), "Check now");
         const apply = owner && u.installed && u.available ? h("button", { class: "btn primary sm", disabled: busyState, onclick: async e => {

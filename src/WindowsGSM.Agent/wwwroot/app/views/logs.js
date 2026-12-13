@@ -55,8 +55,10 @@ export default async function logs(host, { query, scope }) {
     const recentCrashes = () => files.filter(f => f.kind === "crash" && Date.now() - Date.parse(f.modified) < 7 * 864e5).length;
 
     async function reload() {
-        try { files = await get(base()); } catch { files = []; }
-        if (!scope.alive) return;
+        const asked = machine;
+        const list = await get(base()).catch(() => []);
+        if (!scope.alive || asked !== machine) return; // another machine was picked meanwhile
+        files = list;
         paintTabs();
         open();
     }

@@ -1,7 +1,7 @@
 // The signed-in frame: sidebar navigation, top bar (breadcrumbs, connection, jobs), the jobs drawer, and
 // app-wide notifications (job results, crash alerts, plugin questions waiting for an answer).
 
-import { h, icon, clear, gameLabel, timeAgo } from "./dom.js";
+import { h, icon, clear, redraw, gameLabel, timeAgo } from "./dom.js";
 import { post } from "./api.js";
 import * as live from "./live.js";
 import { store, key } from "./store.js";
@@ -13,7 +13,7 @@ import { notificationItem, popDesktop } from "./notify.js";
 import { openPalette, installShortcuts } from "./palette.js";
 import { helpTopicFor } from "./tips.js";
 
-let frame = null; // { app, content, crumbs, nav, jobsBadge, conn, banner }
+let frame = null; // { app, content, tipSlot, crumbs, nav, adminNav, off }
 let drawer = null;
 
 // The desktop app on the server stays signed in while it's open (browsers and phones keep the normal timeout):
@@ -74,13 +74,13 @@ export function mountShell() {
     const content = h("main", { class: "content", id: "content" }, tipSlot, pageBody);
 
     // First Tab stop: past the sidebar's links straight to the page (it only shows while focused).
-    const skip = h("a", { class: "skip-link", href: "#content", onclick: e => { e.preventDefault(); pageBody.focus(); } }, "Skip to content");
+    const skip = h("a", { class: "skip-link", href: "#content", onclick: e => { e.preventDefault(); frame.content.focus(); } }, "Skip to content");
     const app = h("div", { class: "app" },
         skip,
         sidebar,
         h("div", { class: "main" },
             h("header", { class: "topbar" }, menuToggle, crumbs, search, conn,
-                h("a", { class: "btn primary sm", href: "/install" }, icon("plus"), h("span", { text: "New server" })),
+                h("a", { class: "btn primary sm", href: "/install", "aria-label": "New server" }, icon("plus"), h("span", { text: "New server" })),
                 helpTopButton(),
                 bellButton,
                 jobsButton),
@@ -90,13 +90,15 @@ export function mountShell() {
 
     // Close the mobile nav after choosing somewhere to go.
     app.addEventListener("click", e => { if (e.target.closest(".sidebar a") || (app.classList.contains("nav-open") && e.target === app)) app.classList.remove("nav-open"); });
-    document.addEventListener("click", e => { if (app.classList.contains("nav-open") && !e.target.closest(".sidebar") && !e.target.closest(".menu-toggle")) app.classList.remove("nav-open"); });
+    const outside = e => { if (app.classList.contains("nav-open") && !e.target.closest(".sidebar") && !e.target.closest(".menu-toggle")) app.classList.remove("nav-open"); };
+    document.addEventListener("click", outside);
 
-    live.onState(s => {
+    // Undone when the frame goes (signing out), so signing in again doesn't leave two of each.
+    const off = [() => document.removeEventListener("click", outside), live.onState(s => {
         conn.className = "conn " + s;
         connText.textContent = s === "live" ? "Live" : s === "connecting" ? "Connecting" : "Offline";
         banner.hidden = s !== "offline";
-    });
+    })];
 
     const paintMe = () => {
         const me = store.me;
@@ -112,10 +114,7 @@ export function mountShell() {
             store.multiMachine ? `${offline ? offline + " offline · " : ""}${servers}` : servers);
         paintNav();
     };
-    store.on("me", paintMe);
-    store.on("servers", paintMe);
-    store.on("machine", paintMe);
-    store.on("machines", paintMe);
+    for (const topic of ["me", "servers", "machine", "machines"]) off.push(store.on(topic, paintMe));
 
     const paintJobs = () => {
         const n = store.runningJobs().length + store.prompts.size;
@@ -123,8 +122,7 @@ export function mountShell() {
         jobsBadge.textContent = n;
         jobsBadge.classList.toggle("accent", store.prompts.size === 0);
     };
-    store.on("jobs", paintJobs);
-    store.on("prompts", paintJobs);
+    off.push(store.on("jobs", paintJobs), store.on("prompts", paintJobs));
 
     const paintBell = () => {
         bellBadge.hidden = store.unread === 0;
@@ -132,11 +130,10 @@ export function mountShell() {
         bellButton.setAttribute("aria-label", store.unread ? `Notifications, ${store.unread} unread` : "Notifications");
         if (bell) paintBellPanel();
     };
-    store.on("notifications", paintBell);
+    off.push(store.on("notifications", paintBell), ...wireNotifications());
 
-    wireNotifications();
     installShortcuts({ openJobs, signOut });
-    frame = { app, content: pageBody, tipSlot, crumbs, nav, adminNav };
+    frame = { app, content: pageBody, tipSlot, crumbs, nav, adminNav, off };
     paintMe();
     paintJobs();
     paintBell();
@@ -144,6 +141,7 @@ export function mountShell() {
 }
 
 export function unmountShell() {
+    for (const undo of frame?.off || []) undo();
     frame = null;
     closeJobs();
     closeBell();
@@ -223,6 +221,10 @@ function paintNav() {
     if (!frame) return;
     const path = location.pathname;
     const me = store.me || {};
+    // Asked for on every server event: only rebuilt when something in it changes, so a click or the focus isn't lost.
+    const painted = [path, me.canManageUsers, me.isOwner].join();
+    if (frame.navPainted === painted) return;
+    frame.navPainted = painted;
     const link = item => h("a", { href: item.href, "aria-current": (item.match ? item.match(path) : path.startsWith(item.href)) ? "page" : null }, icon(item.icon), h("span", { text: item.label }));
     clear(frame.nav).append(...NAV.filter(i => !i.admin || me.canManageUsers).map(link));
     clear(frame.adminNav).append(...ADMIN_NAV.filter(i => (!i.admin || me.canManageUsers) && (!i.owner || me.isOwner)).map(link));
@@ -259,7 +261,15 @@ function watchTitle() {
     for (const ev of ["servers", "machines", "machine", "notifications"]) store.on(ev, paintTitle);
 }
 
-export function contentHost() { return frame.content; }
+/** An empty element for a page to draw in — its own, so a slow page you've left can't write into the next one. */
+export function newPage() {
+    closeJobs();
+    closeBell();
+    frame.app.classList.remove("nav-open");
+    const page = h("div", { class: "page-body", tabindex: "-1" });
+    frame.content.replaceWith(page);
+    return frame.content = page;
+}
 
 /** Shows (or with null, clears) the tip above the current page. */
 export function setPageTip(el) {
@@ -288,31 +298,31 @@ function machineMenu() {
 
 const QUIET_JOBS = new Set(["start", "stop", "restart", "kill"]); // their result is visible on the page already
 
-function wireNotifications() {
+const wireNotifications = () => [
     // Machines coming and going have no other toast; everything else is announced by its own event below.
     store.on("notificationAdded", n => {
         popDesktop(n);
         if (n.kind === "machineOffline") toast(n.title, { type: "bad", text: n.text, timeout: 15000 });
         if (n.kind === "machineOnline") toast(n.title, { type: "good", text: n.text });
-    });
+    }),
     store.on("jobFinished", job => {
         if (job.status === "Succeeded" && QUIET_JOBS.has(job.kind)) return;
         const where = job.serverId && store.server(job.machine, job.serverId) ? () => navigate(serverPath(job.machine, job.serverId)) : null;
         if (job.status === "Succeeded") toast(job.title, { type: "good", text: "Done.", action: where ? { label: "Open", onClick: where } : null });
         else if (job.status === "Cancelled") toast(job.title, { type: "warn", text: "Cancelled." });
         else toast(job.title + " failed", { type: "bad", text: job.error || "See the activity panel for details.", action: { label: "Details", onClick: () => openJobs() } });
-    });
+    }),
     store.on("alert", e => {
         const kind = e.data.kind;
         const type = kind === "Crashed" || kind === "CrashLoopSuspended" || kind === "MemoryGuard" ? "bad" : kind === "JoinCode" ? "info" : "good";
         const s = store.server(e.machine, e.server);
         toast(e.data.title, { type, text: store.multiMachine ? `${e.data.text || ""} (${store.machineName(e.machine)})`.trim() : e.data.text, action: s ? { label: "Open", onClick: () => navigate(serverPath(s.machine, s.id)) } : null, timeout: type === "bad" ? 15000 : undefined });
-    });
+    }),
     store.on("promptRaised", p => {
         toast("A job needs your answer", { type: "warn", text: p.title, action: { label: "Answer", onClick: () => openJobs() }, timeout: 20000 });
         if (drawer) paintDrawer();
-    });
-}
+    }),
+];
 
 // ─────────────────────────── Jobs drawer ───────────────────────────
 
@@ -341,7 +351,9 @@ export function closeJobs() {
     drawer = null;
 }
 
-function paintDrawer() {
+const paintDrawer = () => { if (drawer) redraw(drawer.body, drawJobs); };
+
+function drawJobs() {
     if (!drawer) return;
     const body = drawer.body;
     const scroll = body.scrollTop;
@@ -369,7 +381,7 @@ function jobRow(job) {
     const server = job.serverId ? store.server(job.machine, job.serverId) : null;
     const serverName = server && !job.title.includes(server.name) ? server.name : null;
     const where = [serverName, store.multiMachine ? store.machineName(job.machine) : null].filter(Boolean).join(" · ");
-    const row = h("div", { class: ["job", status] },
+    const row = h("div", { class: ["job", status], dataset: { key: id } },
         h("div", { class: "job-top" },
             h("span", { class: "job-icon" }, icon(job.status === "Failed" ? "xCircle" : job.status === "Succeeded" ? "check" : JOB_ICONS[job.kind] || "jobs")),
             h("div", { class: "grow" },
@@ -394,7 +406,7 @@ function promptCard(p) {
         store.prompts.delete(key(p.machine, p.id));
         store.emit("prompts");
     }, "Couldn't send the answer");
-    return h("div", { class: "prompt-card" },
+    return h("div", { class: "prompt-card", dataset: { key: "prompt/" + p.id } },
         h("h3", {}, icon("help"), p.title || "Question"),
         job ? h("div", { class: "tiny faint", text: "From: " + job.title + (store.multiMachine ? ` on ${store.machineName(p.machine)}` : "") }) : null,
         h("p", { text: p.message }),

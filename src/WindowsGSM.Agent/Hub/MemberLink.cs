@@ -165,8 +165,7 @@ public sealed class MemberLink : IAsyncDisposable
             {
                 _channel = null;
                 ConnectedSince = null;
-                foreach (var r in _requests.Values) { r.Cancel.Cancel(); r.Body?.Writer.Complete(); }
-                _requests.Clear();
+                foreach (int id in _requests.Keys) { if (_requests.TryRemove(id, out var r)) { End(r); } }
             }
 
             if (closed == LinkChannel.Codes.Unpaired)
@@ -261,15 +260,21 @@ public sealed class MemberLink : IAsyncDisposable
             case "req":
                 int id = (int?)m["id"] ?? 0;
                 bool hasBody = (bool?)m["hasBody"] ?? false;
-                var entry = (hasBody ? new Pipe() : null, CancellationTokenSource.CreateLinkedTokenSource(token));
+                (Pipe? Body, CancellationTokenSource Cancel) entry = (hasBody ? new Pipe() : null, CancellationTokenSource.CreateLinkedTokenSource(token));
+                var cancelled = entry.Cancel.Token; // now: once it's ended the source is disposed
                 _requests[id] = entry;
-                _ = Task.Run(() => ExecuteAsync(channel, id, m, entry.Item1, entry.Item2.Token));
+                _ = Task.Run(async () =>
+                {
+                    try { await ExecuteAsync(channel, id, m, entry.Body, cancelled); }
+                    // Disposed: each would otherwise stay attached to the link's own token until the link drops — weeks, often.
+                    finally { if (_requests.TryRemove(KeyValuePair.Create(id, entry))) { entry.Cancel.Dispose(); } }
+                });
                 break;
             case "reqend":
                 if (_requests.TryGetValue((int?)m["id"] ?? 0, out var r) && r.Body != null) { r.Body.Writer.Complete(); }
                 break;
             case "cancel":
-                if (_requests.TryRemove((int?)m["id"] ?? 0, out var c)) { c.Cancel.Cancel(); c.Body?.Writer.Complete(); }
+                if (_requests.TryRemove((int?)m["id"] ?? 0, out var c)) { End(c); }
                 break;
             case "ack":
                 if (_credits.TryGetValue((int?)m["id"] ?? 0, out var credit)) { credit.Release(); }
@@ -282,6 +287,14 @@ public sealed class MemberLink : IAsyncDisposable
                 break;
         }
         return Task.CompletedTask;
+    }
+
+    /// <summary>Cancels a request taken out of <see cref="_requests"/> (whoever took it out disposes it, once).</summary>
+    private static void End((Pipe? Body, CancellationTokenSource Cancel) request)
+    {
+        request.Cancel.Cancel();
+        request.Cancel.Dispose();
+        request.Body?.Writer.Complete();
     }
 
     /// <summary>The hub's address for this attempt: after a failure, the one joined with takes turns with the domain.</summary>
@@ -377,7 +390,6 @@ public sealed class MemberLink : IAsyncDisposable
         catch (OperationCanceledException) { /* cancelled by the hub or the link closed */ }
         finally
         {
-            _requests.TryRemove(id, out _);
             _credits.TryRemove(id, out _); // not disposed: a late "ack" may still Release it
         }
     }

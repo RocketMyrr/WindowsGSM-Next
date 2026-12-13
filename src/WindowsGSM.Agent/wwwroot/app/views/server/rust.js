@@ -114,18 +114,18 @@ export default async function rustTab(host, { id, machine, server, scope }) {
             clear(results).append(loading("Searching…"));
             try {
                 const hits = await get(`${base}/plugins/search?q=${encodeURIComponent(q)}`);
+                if (q !== box.value.trim()) return; // typed on meanwhile
                 clear(results);
                 if (!hits.length) { results.append(h("div", { class: "small faint pad", text: "No Rust plugins on uMod match." })); return; }
                 for (const hit of hits) {
-                    const add = h("button", { class: "btn sm", disabled: hit.installed, onclick: () => busy(add, async () => {
+                    const add = h("button", { class: "btn sm", disabled: hit.installed, onclick: async () => { await busy(add, async () => {
                         const res = await post(`${base}/plugins`, { name: hit.name });
                         const extra = res.installed.length - 1;
                         toast(`${hit.title} installed`, { type: "good", text: `${extra > 0 ? `With ${extra} plugin${extra === 1 ? "" : "s"} it needs. ` : ""}${state.framework} loads it straight away.` });
                         hit.installed = true;
-                        add.disabled = true;
                         add.lastChild.textContent = "Installed";
                         load();
-                    }, `Couldn't install ${hit.title}`) }, icon(hit.installed ? "check" : "plus"), h("span", { text: hit.installed ? "Installed" : "Install" }));
+                    }, `Couldn't install ${hit.title}`); add.disabled = hit.installed; } }, icon(hit.installed ? "check" : "plus"), h("span", { text: hit.installed ? "Installed" : "Install" }));
                     results.append(h("div", { class: "mc-addon" },
                         hit.iconUrl ? h("img", { src: hit.iconUrl, alt: "", class: "mc-icon", loading: "lazy", referrerpolicy: "no-referrer" }) : h("span", { class: "mc-icon" }, icon("puzzle")),
                         h("div", { class: "grow" }, hit.url ? h("a", { href: hit.url, target: "_blank", rel: "noopener", text: hit.title }) : h("b", { text: hit.title }),

@@ -18,7 +18,7 @@ export default async function gameConfigTab(host, { id, machine, key, scope }) {
     let files = [];
     let current = null;          // parsed file shown
     const changes = new Map();   // entry id → new value
-    const storeKey = "wgsm-gameconfig-" + id;
+    const storeKey = "wgsm-gameconfig-" + key;
 
     async function loadFiles() {
         clear(list).append(loading("Looking for config files…"));
@@ -167,14 +167,13 @@ export default async function gameConfigTab(host, { id, machine, key, scope }) {
         changes.clear();
         guard();
         // Open the Files tab in the file's folder.
-        sessionStorage.setItem("wgsm-files-" + id, current.path.includes("/") ? current.path.slice(0, current.path.lastIndexOf("/")) : "");
+        sessionStorage.setItem("wgsm-files-" + key, current.path.includes("/") ? current.path.slice(0, current.path.lastIndexOf("/")) : "");
         navigate(serverPath(machine, id, "files"));
     }
 
     function guard() {
         setLeaveGuard(changes.size ? () => confirm({ title: "Discard unsaved settings?", message: `You changed ${changes.size} setting${changes.size === 1 ? "" : "s"} that haven't been saved.`, confirmLabel: "Discard", danger: true }) : null);
     }
-    scope.add(() => setLeaveGuard(null));
 
     await loadFiles();
 }

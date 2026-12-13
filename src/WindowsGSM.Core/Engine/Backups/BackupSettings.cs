@@ -62,6 +62,23 @@ namespace WindowsGSM.Engine.Backups
             return dir;
         }
 
+        /// <summary>
+        /// Why backups can't be kept in <paramref name="folder"/>, or null: inside files that are backed up, each restore
+        /// would replace — and so delete — the backups themselves.
+        /// </summary>
+        public static string? LocationProblem(string serverId, string folder, IEnumerable<string> externalLocations)
+        {
+            if (string.IsNullOrWhiteSpace(folder)) { return null; }
+            string full;
+            try { full = Path.GetFullPath(Environment.ExpandEnvironmentVariables(folder.Trim())); }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return $"\"{folder}\" isn't a valid folder."; }
+            var replaced = new[] { ServerLocation.LinkPath(serverId), ServerLocation.RealPath(serverId) }
+                .Concat(externalLocations.Select(Environment.ExpandEnvironmentVariables).Where(Path.IsPathFullyQualified));
+            return replaced.Any(f => ServerLocation.Within(full, f))
+                ? $"{folder} is inside the files being backed up: restoring a backup would delete every backup in it. Choose a folder somewhere else."
+                : null;
+        }
+
         private static string FilePath(string serverId) => ServerPath.GetServersConfigs(serverId, FileName);
 
         public static BackupSettings Load(string serverId)

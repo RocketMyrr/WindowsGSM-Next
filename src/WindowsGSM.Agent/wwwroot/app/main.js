@@ -3,7 +3,7 @@
 import { h, clear } from "./dom.js";
 import { route, start, navigate, currentPath } from "./router.js";
 import { store } from "./store.js";
-import { mountShell, unmountShell, contentHost, openJobs, setPageTip } from "./shell.js";
+import { mountShell, unmountShell, newPage, openJobs, setPageTip } from "./shell.js";
 import { probe, onSignedOut } from "./session.js";
 import { restoreTheme, restoreAccent } from "./theme.js";
 import { tip } from "./tips.js";
@@ -20,6 +20,7 @@ function bare(load) {
     return async ctx => {
         unmountShell();
         const mod = await load();
+        if (!ctx.scope.alive) return;
         const root = clear(document.getElementById("app"));
         await mod.default(root, ctx);
     };
@@ -42,16 +43,19 @@ function inside(load) {
             if (state.info.setupRequired) { navigate("/setup", { replace: true }); return; }
             if (!state.signedIn) { navigate("/login?next=" + encodeURIComponent(currentPath()), { replace: true }); return; }
             await store.load();
+            if (!ctx.scope.alive) return;
         }
         mountShell();
         setPageTip(null);
         const wasFocused = document.activeElement?.id || null;
-        const host = clear(contentHost());
+        const host = newPage();
         const mod = await load();
         if (!ctx.scope.alive) return;
         // A short tip for the page (dismissible), above it — straight away, while the page loads. Server pages show one per tab.
         if (!location.pathname.includes("/servers/")) setPageTip(tip(location.pathname === "/" ? "/" : "/" + location.pathname.split("/")[1]));
-        await mod.default(host, ctx);
+        try { await mod.default(host, ctx); }
+        catch (e) { if (ctx.scope.alive) throw e; } // left while it was loading: not the next page's problem
+        if (!ctx.scope.alive) return;
         // Keyboard and screen-reader users start at the new page: on the same control when the page redrew it (a
         // server's tabs), wherever the page put focus itself (a form's first field), or else the page itself.
         const again = wasFocused && document.getElementById(wasFocused);
@@ -91,7 +95,7 @@ function crashed(error) {
             h("b", { text: "Something went wrong on this page." }),
             h("div", { class: "small", text: String(error && error.message || error) })),
         h("button", { class: "btn sm", onclick: () => location.reload() }, "Reload"));
-    (root.querySelector("#content") || root).prepend(box);
+    (root.querySelector(".page-body") || root).prepend(box);
 }
 window.addEventListener("error", e => {
     // A bare "Script error." with no details comes from a script that isn't the panel's: a browser extension,

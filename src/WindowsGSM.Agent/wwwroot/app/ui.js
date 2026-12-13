@@ -48,9 +48,12 @@ export function toastError(e, title = "That didn't work") {
 
 // ─────────────────────────── Dialogs ───────────────────────────
 
+/** The dialogs on screen, as their close functions, newest last: only that one takes the keyboard. */
+export const dialogs = new Set();
+
 /**
  * Opens a modal. content: Node or (close) => Node. Returns { close, el, done: Promise<any> }.
- * Focus is trapped inside; Escape closes (resolving undefined).
+ * Focus is trapped inside; Escape closes (resolving undefined), and so does going to another page.
  */
 export function modal({ title, subtitle, iconName, tone = "", body, footer, wide = false, onClose }) {
     const previouslyFocused = document.activeElement;
@@ -62,6 +65,7 @@ export function modal({ title, subtitle, iconName, tone = "", body, footer, wide
 
     const close = (value) => {
         if (!scrim.isConnected) return;
+        dialogs.delete(close);
         scrim.remove();
         document.removeEventListener("keydown", onKey, true);
         if (onClose) onClose(value);
@@ -80,7 +84,8 @@ export function modal({ title, subtitle, iconName, tone = "", body, footer, wide
     ]);
 
     function onKey(e) {
-        if (e.key === "Escape") { e.stopPropagation(); close(undefined); return; }
+        if ([...dialogs].pop() !== close) return;
+        if (e.key === "Escape") { e.stopImmediatePropagation(); close(undefined); return; }
         if (e.key !== "Tab") return;
         const focusable = [...dialog.querySelectorAll("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")].filter(x => !x.disabled && x.offsetParent !== null);
         if (!focusable.length) return;
@@ -91,6 +96,7 @@ export function modal({ title, subtitle, iconName, tone = "", body, footer, wide
     document.addEventListener("keydown", onKey, true);
     scrim.addEventListener("mousedown", e => { if (e.target === scrim) close(undefined); });
     document.body.append(scrim);
+    dialogs.add(close);
     requestAnimationFrame(() => {
         const autofocus = dialog.querySelector("[autofocus]") || dialog.querySelector(".dialog-body input, .dialog-body select, .dialog-body textarea") || dialog.querySelector(".dialog-foot .btn:last-child");
         autofocus && autofocus.focus();
@@ -116,11 +122,11 @@ export function confirm({ title, message, confirmLabel = "Confirm", danger = fal
 
 /** Resolves the entered string, or null if cancelled. validate(value) → error string | null. */
 export function promptText({ title, message, label, value = "", placeholder = "", confirmLabel = "OK", validate, iconName = "pencil" }) {
-    const input = h("input", { class: "input", value, placeholder, "aria-label": label || title });
-    const error = h("div", { class: "error", hidden: true });
+    const input = h("input", { class: "input", id: "prompt-text", value, placeholder, "aria-label": label || title });
+    const error = h("div", { class: "error", hidden: true, role: "alert" });
     const m = modal({
         title, subtitle: message, iconName,
-        body: h("div", { class: "field" }, label ? h("label", { text: label }) : null, input, error),
+        body: h("div", { class: "field" }, label ? h("label", { for: "prompt-text", text: label }) : null, input, error),
         footer: (close) => {
             const submit = () => {
                 const problem = validate ? validate(input.value) : null;
@@ -141,7 +147,9 @@ let openMenu = null;
 
 /** items: [{ label, icon, onClick, danger, disabled, hidden } | "-" | { heading }] */
 export function showMenu(anchor, items, { align = "end" } = {}) {
+    const again = openMenu?.anchor === anchor;
     closeMenu();
+    if (again) return; // its button closes it too
     const menu = h("div", { class: "menu", role: "menu" });
     for (const item of items) {
         if (!item || item.hidden) continue;
@@ -149,7 +157,7 @@ export function showMenu(anchor, items, { align = "end" } = {}) {
         if (item.heading) { menu.append(h("div", { class: "menu-label", text: item.heading })); continue; }
         menu.append(h("button", {
             role: "menuitem", class: item.danger ? "danger" : "", disabled: item.disabled,
-            onclick: () => { closeMenu(); item.onClick(); },
+            onclick: () => { closeMenu(); anchor.focus({ preventScroll: true }); item.onClick(); }, // a dialog it opens gives the focus back there
         }, item.icon ? icon(item.icon) : null, h("span", { class: "grow", text: item.label }), item.hint ? h("span", { class: "tiny faint", text: item.hint }) : null));
     }
     document.body.append(menu);
@@ -170,7 +178,7 @@ export function showMenu(anchor, items, { align = "end" } = {}) {
         const i = buttons.indexOf(document.activeElement);
         if (e.key === "ArrowDown") { e.preventDefault(); buttons[(i + 1) % buttons.length].focus(); }
         if (e.key === "ArrowUp") { e.preventDefault(); buttons[(i - 1 + buttons.length) % buttons.length].focus(); }
-        if (e.key === "Escape") { closeMenu(); anchor.focus(); }
+        if (e.key === "Escape" || e.key === "Tab") { closeMenu(); anchor.focus(); }
     });
 }
 
@@ -182,7 +190,7 @@ export function closeMenu() {
 }
 document.addEventListener("mousedown", e => { if (openMenu && !openMenu.menu.contains(e.target) && !openMenu.anchor.contains(e.target)) closeMenu(); });
 window.addEventListener("resize", closeMenu);
-window.addEventListener("scroll", closeMenu, true);
+window.addEventListener("scroll", e => { if (!openMenu?.menu.contains(e.target)) closeMenu(); }, true); // a long menu scrolls itself
 
 // ─────────────────────────── Status ───────────────────────────
 
@@ -421,8 +429,9 @@ export async function busy(button, fn, errorTitle) {
     finally { if (button) { button.classList.remove("busy"); button.disabled = false; } }
 }
 
+/** title: text, or a heading of its own (an h1 when this is the whole page). */
 export function empty(iconName, title, text, ...actions) {
-    return h("div", { class: "empty" }, icon(iconName), h("h2", { text: title }), text ? h("p", { text }) : null, actions.length ? h("div", { class: "row wrap" }, actions) : null);
+    return h("div", { class: "empty" }, icon(iconName), title.nodeType ? title : h("h2", { text: title }), text ? h("p", { text }) : null, actions.length ? h("div", { class: "row wrap" }, actions) : null);
 }
 
 export function loading(text = "Loading…") {

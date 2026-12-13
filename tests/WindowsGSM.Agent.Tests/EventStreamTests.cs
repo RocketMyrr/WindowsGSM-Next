@@ -156,6 +156,18 @@ public class EventStreamTests
         await feed.WaitFor(e => Type(e) == "reset", "reset");
     }
 
+    [Theory]
+    [InlineData(500)]                     // numbered by an agent that ran before this one
+    [InlineData(9_000_000_000_000_000)]   // …whose clock was ahead
+    public async Task A_number_from_before_a_restart_says_reset(long since)
+    {
+        await using var feed = await Connect(_f.Owner);
+        var hello = await feed.WaitFor(e => Type(e) == "hello", "hello");
+        Assert.InRange(hello.GetProperty("data").GetProperty("seq").GetInt64(), 1, 9_007_199_254_740_991 / 2); // exact in JavaScript, with room
+        await feed.Send(new SubscribeMessage("subscribe", new[] { "servers" }, since));
+        await feed.WaitFor(e => Type(e) == "reset", "reset");
+    }
+
     [Fact]
     public async Task Other_sites_and_anonymous_visitors_cannot_open_the_stream()
     {

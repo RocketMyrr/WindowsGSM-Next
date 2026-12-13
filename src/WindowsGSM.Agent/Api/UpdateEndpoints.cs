@@ -90,6 +90,7 @@ public static class UpdateEndpoints
         previous = u.Previous,
         state = u.State.ToString(),
         percent = u.Percent,
+        waitingFor = u.WaitingFor,
         error = u.Error,
         checkedAt = u.CheckedAt,
         repo = ctx.Settings.UpdateRepo,

@@ -3,7 +3,8 @@
 
 import { h, icon, clear, append } from "../../dom.js";
 import { get, put, srv } from "../../api.js";
-import { input, field, busy, toast, toastError } from "../../ui.js";
+import { input, field, busy, toast, toastError, confirm } from "../../ui.js";
+import { setLeaveGuard } from "../../router.js";
 import { can } from "../../perms.js";
 
 export default async function arkTab(host, { id, machine, server }) {
@@ -14,10 +15,10 @@ export default async function arkTab(host, { id, machine, server }) {
     const editable = can(server(), "EditConfig");
     let state;
 
-    async function load() {
+    async function load({ mods = true } = {}) {
         try { state = await get(base); }
         catch (e) { clear(modsPanel).append(h("div", { class: "panel-body" }, h("div", { class: "callout bad" }, icon("warn"), h("span", { text: e.message })))); clusterPanel.hidden = true; return; }
-        paintMods();
+        if (mods) paintMods();
         paintCluster();
     }
 
@@ -34,10 +35,14 @@ export default async function arkTab(host, { id, machine, server }) {
         const newName = input({ placeholder: "Name (optional, for you)", maxlength: 80 });
         const save = h("button", { class: "btn primary", hidden: true, onclick: () => busy(save, async () => {
             state.mods = await put(`${base}/mods`, { mods });
+            setLeaveGuard(null);
             toast("Mod list saved", { type: "good", text: "Restart the server to load the changes — ARK downloads new mods as it starts." });
             paintMods();
         }, "Couldn't save the mods") }, icon("save"), "Save mod list");
-        const dirty = () => { save.hidden = false; };
+        const dirty = () => {
+            save.hidden = false;
+            setLeaveGuard(() => confirm({ title: "Discard the mod list?", message: "Your changes to the mods haven't been saved.", confirmLabel: "Discard", danger: true }));
+        };
 
         function paintList() {
             clear(list);
@@ -84,12 +89,12 @@ export default async function arkTab(host, { id, machine, server }) {
         const apply = h("button", { class: "btn primary", disabled: !editable, onclick: () => busy(apply, async () => {
             const res = await put(`${base}/cluster`, { clusterId: clusterId.value.trim() || null, servers: picks.filter(p => p.box.checked).map(p => p.o.id), dir: dir.value.trim() || null });
             toast(res.id ? `Cluster "${res.id}" saved` : "Left the cluster", { type: "good", text: res.id ? `${res.members.length} server${res.members.length === 1 ? "" : "s"} share ${res.dir}. Restart them to apply.` : "Restart the server to apply." });
-            load();
+            load({ mods: false });
         }, "Couldn't save the cluster") }, icon("save"), c.id ? "Save cluster" : "Create cluster");
         const leave = c.id && editable ? h("button", { class: "btn", onclick: () => busy(leave, async () => {
             await put(`${base}/cluster`, { clusterId: null });
             toast("Left the cluster", { type: "good", text: "Restart the server to apply." });
-            load();
+            load({ mods: false });
         }, "Couldn't leave the cluster") }, "Leave cluster") : null;
 
         append(clear(clusterPanel), [

@@ -105,9 +105,21 @@ public sealed class MetricsHistory : IDisposable
                 Players(s.ServerId, new HashSet<string>(), e.At);
                 break;
             case ServerListChanged { Removed: true } r:
-                Players(r.ServerId, new HashSet<string>(), e.At);
+                Forget(r.ServerId);
                 break;
         }
+    }
+
+    /// <summary>A server was deleted: its history goes, so a new server given the same number doesn't show it as its own.</summary>
+    private void Forget(string server)
+    {
+        lock (_gate) { _buckets.Remove(server); _online.Remove(server); }
+        try
+        {
+            using var db = Open();
+            Exec(db, "DELETE FROM minute WHERE server = @s; DELETE FROM hour WHERE server = @s; DELETE FROM sessions WHERE server = @s; DELETE FROM perf WHERE server = @s;", ("@s", server));
+        }
+        catch { /* best effort */ }
     }
 
     private void Add(string server, DateTimeOffset at, double cpu, double ram, double? disk, int? players, int? maxPlayers)

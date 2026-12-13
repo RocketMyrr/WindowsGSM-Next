@@ -104,7 +104,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn.primary:hover { background: var(--accent-fill-hover); }
 .btn.accent { --btn-bg: #7c3aed; --btn-fg: #fff; --btn-line: transparent; }
 .btn.accent:hover { background: #6d28d9; }
-.btn.danger { --btn-bg: var(--rose-soft); --btn-fg: var(--rose); --btn-line: color-mix(in srgb, var(--rose) 40%, transparent); }
+.btn.danger { --btn-bg: var(--rose-soft); --btn-fg: var(--rose-text); --btn-line: color-mix(in srgb, var(--rose) 40%, transparent); }
 .btn.danger:hover { background: color-mix(in srgb, var(--rose) 22%, transparent); }
 .btn.danger.solid { --btn-bg: #e11d48; --btn-fg: #fff; }
 .btn.danger.solid:hover { background: #be123c; }
@@ -219,7 +219,7 @@ select.input { appearance: none; padding-right: 32px; background-image: linear-g
 .tag.amber { border-color: color-mix(in srgb, var(--amber) 35%, transparent); background: var(--amber-soft); color: var(--amber-text); }
 .tag.rose { border-color: color-mix(in srgb, var(--rose) 35%, transparent); background: var(--rose-soft); color: var(--rose-text); }
 
-.count-badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--r-pill); background: var(--violet); color: #fff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
+.count-badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--r-pill); background: #7c3aed; color: #fff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
 .count-badge.accent { background: var(--accent-fill); color: var(--accent-ink); }
 
 /* ─────────────────────────── Progress & meters ─────────────────────────── */
@@ -290,7 +290,7 @@ select.input { appearance: none; padding-right: 32px; background-image: linear-g
 
 .empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 48px 20px; text-align: center; color: var(--text-2); }
 .empty > .ico { width: 36px; height: 36px; color: var(--text-3); }
-.empty h2, .empty h3 { font-size: var(--fs-md); font-weight: 600; color: var(--text); }
+.empty h1, .empty h2, .empty h3 { font-size: var(--fs-md); font-weight: 600; color: var(--text); }
 .empty p { max-width: 420px; font-size: var(--fs-sm); }
 
 /* ─────────────────────────── Game tile ─────────────────────────── */
@@ -330,7 +330,7 @@ select.input { appearance: none; padding-right: 32px; background-image: linear-g
 .menu {
     position: fixed; z-index: 80; min-width: 200px; padding: 6px;
     background: var(--overlay); border: 1px solid var(--line); border-radius: var(--r);
-    box-shadow: var(--shadow-3);
+    box-shadow: var(--shadow-3); max-height: calc(100vh - 16px); overflow-y: auto;
     animation: fade-up var(--t-fast) var(--ease);
 }
 .menu button, .menu a { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 10px; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--text); font-size: var(--fs-sm); text-align: left; cursor: pointer; text-decoration: none; }
@@ -346,7 +346,7 @@ select.input { appearance: none; padding-right: 32px; background-image: linear-g
 
 .scrim { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 16px; background: rgba(3, 4, 8, 0.66); animation: fade-in var(--t-fast); }
 .dialog {
-    width: min(480px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column;
+    width: min(480px, 100%); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); display: flex; flex-direction: column;
     background: var(--overlay); border: 1px solid var(--line); border-radius: var(--r-xl);
     box-shadow: var(--shadow-3); animation: fade-up var(--t) var(--ease); overflow: hidden;
 }

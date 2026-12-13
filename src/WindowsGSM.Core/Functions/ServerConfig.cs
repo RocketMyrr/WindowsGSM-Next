@@ -597,9 +597,13 @@ namespace WindowsGSM.Functions
 
                 // NEXT: write a temp file and swap it in. Legacy truncated the config first and then
                 // rewrote it, so a crash or a locked file mid-write left the server with an empty config.
+                // And tried again while something is reading the config: that failed the save with "access denied".
                 string temp = configFile + ".tmp";
-                File.WriteAllLines(temp, output);
-                File.Move(temp, configFile, overwrite: true);
+                global::WindowsGSM.Hosting.SafeJson.WhenFree(() =>
+                {
+                    File.WriteAllLines(temp, output);
+                    File.Move(temp, configFile, overwrite: true);
+                });
             }
         }
     }

@@ -28,7 +28,7 @@ export default async function minecraftTab(host, { id, machine, server, scope })
         const flavorFolder = f => state.flavors.find(x => x.id === f)?.addonFolder;
         let flavor = i?.flavor || "paper";
         const cards = h("div", { class: "mc-flavors" });
-        const version = select([{ value: "latest", label: "Newest version" }], "latest");
+        const version = select([{ value: "latest", label: "Newest version" }], "latest", { "aria-label": "Minecraft version" });
         const versionNote = h("span", { class: "small muted" });
         const go = h("button", { class: "btn primary", disabled: !can(server(), "Update"), onclick: () => install() }, icon("download"), "Install");
 
@@ -62,8 +62,6 @@ export default async function minecraftTab(host, { id, machine, server, scope })
                 const res = await post(`${base}/software`, { flavor, version: version.value });
                 if (res && res.job) store.trackJob(res.job, machine);
                 toast(`Installing ${flavorName(flavor)}`, { type: "info", text: "Follow it in Activity.", timeout: 4000 });
-                const done = () => load();
-                scope.add(store.on("jobFinished", j => { if (j.serverId === id) done(); }));
             }, "Couldn't install it");
         }
 
@@ -73,7 +71,7 @@ export default async function minecraftTab(host, { id, machine, server, scope })
                   : h("span", { class: "sub", text: "Vanilla, as installed (updates take the newest Minecraft)" })),
             h("div", { class: "panel-body stack" },
                 cards,
-                h("div", { class: "row wrap" }, h("label", { class: "small", text: "Minecraft version" }), version, versionNote, h("span", { class: "spacer" }), go),
+                h("div", { class: "row wrap" }, h("span", { class: "small", text: "Minecraft version" }), version, versionNote, h("span", { class: "spacer" }), go),
                 h("p", { class: "tiny faint", text: "Updates (and auto-update) then fetch the newest build of this software for the same Minecraft version — pick \"Newest version\" to move to new Minecraft releases automatically. Back up before switching between big versions." })),
         ]);
         paintCards();
@@ -81,6 +79,7 @@ export default async function minecraftTab(host, { id, machine, server, scope })
     }
 
     // ── Plugins / mods (Modrinth) ──
+    let searched = ""; // kept when the tab is redrawn, e.g. after installing one of the results
     function paintAddons() {
         const a = state.addons;
         if (!a) {
@@ -92,7 +91,7 @@ export default async function minecraftTab(host, { id, machine, server, scope })
         const canEdit = can(server(), "Addons");
         const list = h("div", { class: "mc-addons" });
         const results = h("div", { class: "mc-results" });
-        const box = h("input", { class: "input", type: "search", placeholder: `Search Modrinth for ${noun}s…`, "aria-label": `Search ${noun}s` });
+        const box = h("input", { class: "input", type: "search", placeholder: `Search Modrinth for ${noun}s…`, "aria-label": `Search ${noun}s`, value: searched });
         box.addEventListener("input", debounce(() => search(box.value.trim()), 300));
 
         function paintList() {
@@ -114,18 +113,17 @@ export default async function minecraftTab(host, { id, machine, server, scope })
         }
 
         async function search(q) {
+            searched = q;
             clear(results).append(loading("Searching…"));
             try {
                 const hits = await get(`${base}/addons/search?q=${encodeURIComponent(q)}`);
+                if (searched !== q) return; // typed on meanwhile
                 clear(results);
                 if (!hits.length) { results.append(h("div", { class: "small faint pad", text: `Nothing for this Minecraft version matches.` })); return; }
                 for (const hit of hits) {
                     const add = canEdit ? h("button", { class: "btn sm", disabled: hit.installed, onclick: () => busy(add, async () => {
                         const res = await post(`${base}/addons`, { projectId: hit.projectId });
                         toast(`${hit.title} installed`, { type: "good", text: [res.installed.length > 1 ? `With ${res.installed.length - 1} dependenc${res.installed.length === 2 ? "y" : "ies"}.` : "", res.restart ? "Restart the server to load it." : ""].filter(Boolean).join(" ") });
-                        hit.installed = true;
-                        add.disabled = true;
-                        add.lastChild.textContent = "Installed";
                         load();
                     }, `Couldn't install ${hit.title}`) }, icon(hit.installed ? "check" : "plus"), h("span", { text: hit.installed ? "Installed" : "Install" })) : null;
                     results.append(h("div", { class: "mc-addon" },
@@ -161,8 +159,9 @@ export default async function minecraftTab(host, { id, machine, server, scope })
                 results),
         ]);
         paintList();
-        if (canEdit) search("");
+        if (canEdit) search(searched);
     }
 
+    scope.add(store.on("jobFinished", j => { if (j.machine === machine && j.serverId === id) load(); }));
     await load();
 }

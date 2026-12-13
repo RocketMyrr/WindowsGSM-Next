@@ -192,6 +192,7 @@ public static class ServerDataEndpoints
                                   || uploadOffsite != b.UploadOffsite;
             if (reachesOutside && !user.IsAdmin) { return ApiResults.Forbidden("Only admins can change the backup locations, off-site uploads or folders outside the server."); }
             if (copyTo.Length > 0 && !Path.IsPathFullyQualified(Environment.ExpandEnvironmentVariables(copyTo))) { return ApiResults.BadRequest("The second backup location must be a full path (D:\\Backups or \\\\nas\\share)."); }
+            if (reachesOutside && (BackupSettings.LocationProblem(s.Id, location, external) ?? BackupSettings.LocationProblem(s.Id, copyTo, external)) is string inside) { return ApiResults.BadRequest(inside); }
             if (body.KeepCount < 0 || body.KeepDays < 0) { return ApiResults.BadRequest("Retention can't be negative."); }
 
             var paths = (body.Paths ?? Array.Empty<string>()).Select(p => p.Trim().Replace('\\', '/').Trim('/')).Where(p => p.Length > 0).ToList();

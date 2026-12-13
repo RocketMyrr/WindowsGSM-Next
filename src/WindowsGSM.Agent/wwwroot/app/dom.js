@@ -36,6 +36,30 @@ export function append(el, children) {
 
 export function clear(el) { el.replaceChildren(); return el; }
 
+const waiting = new Map(); // element → its newest redraw, while the mouse or a finger is down on it
+const nameOf = el => el.getAttribute("aria-label") || el.getAttribute("href") || el.textContent;
+
+/**
+ * Redraws a part of the page that changes by itself (paint replaces host's content). A button replaced between
+ * press and release loses the click, so it waits for the release; and the keyboard stays on the control it was on.
+ * Repeated things (a server's card, a job) carry data-key, so it's the same one's "Start" that gets the focus back.
+ */
+export function redraw(host, paint) {
+    if (host.matches(":active")) {
+        if (!waiting.has(host)) setTimeout(() => { const latest = waiting.get(host); waiting.delete(host); redraw(host, latest); }, 120);
+        waiting.set(host, paint);
+        return;
+    }
+    const focused = host.contains(document.activeElement) ? document.activeElement : null;
+    const key = focused?.closest("[data-key]")?.dataset.key;
+    const name = focused && nameOf(focused);
+    paint();
+    if (!focused || focused.isConnected) return;
+    const item = key ? host.querySelector(`[data-key="${CSS.escape(key)}"]`) : host;
+    const same = [...item?.querySelectorAll("button, a[href], input, select") || []].find(el => nameOf(el) === name);
+    (same || (key && item))?.focus({ preventScroll: true });
+}
+
 // ── Icons (Lucide-style strokes, currentColor) ──
 
 const ICONS = {

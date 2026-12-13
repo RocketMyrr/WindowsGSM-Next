@@ -3,6 +3,44 @@
 What changed in each version of WindowsGSM Next. The newest is first. Each version's section is also its release
 notes on GitHub, and the "What's new" text the app shows before you update.
 
+## 2.0.3
+
+**Security:** includes .NET 10.0.16, with Microsoft's December fixes. Two of them close holes that could let someone
+crash or freeze the agent over the network, so update soon if your panel can be reached from the internet.
+
+Servers and backups:
+
+- **Force stop works while a server is starting, stopping or restarting,** not only once it's running. When files
+  are being changed and no game is running, it says so instead of cutting the job off.
+- **Restores are safer:** the backup is unpacked next to the real files first, and the old ones are deleted last, so
+  a restore that fails leaves the server as it was. Files a backup leaves out, or that live somewhere else, are kept.
+- **A backup folder can't be inside the files it restores over.** Saving such a place is refused, and so is
+  restoring from one. Backups also leave out the folder of their own second copy.
+- **Saving a server's settings** tries again for a few seconds when another program has the file open.
+- **Updating WindowsGSM waits for running jobs** (an install, a backup) before it restarts, and shows what it's
+  waiting for.
+- **Storage** finds what an interrupted restore left behind. A deleted server's history goes with it.
+
+The panel:
+
+- **Live again after a restart:** an open page could keep showing old states after the agent restarted, until you
+  refreshed it. It now catches up by itself, also after a phone has been asleep.
+- **Buttons stay put:** lists redrew every few seconds, which could swallow a click or move the keyboard away.
+- **Leaving a page that's still loading** no longer mixes it into the next one, and dialogs and error messages close
+  with the page they belong to. Back returns to where you had scrolled.
+- **Switching machine quickly** can't show one machine's storage, checks, plugins or logs under another's name.
+- **Unsaved changes:** the Discord bot page, Agent settings and the ARK mod list now ask before you leave, and
+  signing out asks first too.
+- **Small windows, tablets and phones:** the side menu scrolls when it doesn't fit, long menus do too, a long server
+  name no longer breaks the top of its page, and opening the console doesn't pop up the phone's keyboard.
+- **Roles are described correctly:** Operators and Viewers have every server; only a Member is limited to the
+  servers you pick.
+- **Install a server:** Back, Change and "Install another" work when you came from a plugin or a template.
+- Copying a player's name works without HTTPS, signing out and in no longer doubles messages, red and green labels
+  are easier to read, and more of the panel works with a keyboard and a screen reader.
+- Dependency updates: Microsoft.Data.Sqlite, Microsoft.Extensions.DependencyModel,
+  Microsoft.Extensions.FileProviders.Embedded and System.Management 11.0.1 (the same security fixes), AWSSDK.S3.
+
 ## 2.0.2
 
 - **Restarting a server that ignores its stop:** when a restart or stop had to force-close a game,

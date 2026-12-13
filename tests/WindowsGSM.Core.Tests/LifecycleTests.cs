@@ -125,6 +125,50 @@ public class LifecycleTests
         lock (events) { Assert.DoesNotContain(events, e => e is ServerAlert { Kind: AlertKind.Crashed }); }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Kill_ends_a_game_that_is_still_stopping_and_a_restart_doesnt_bring_it_back(bool restart)
+    {
+        string id = restart ? "165" : "164";
+        EngineFixture.CreateServer(id, mode: "stubborn", extraSettings: "stoptimeout=\"60\"");
+        using var engine = await EngineFixture.StartEngineAsync();
+        engine.Lifecycle.RestartPause = TimeSpan.FromMilliseconds(50);
+        var s = engine.Servers.Get(id)!;
+        await Run(engine.Lifecycle.Start(id));
+        var p = s.Process!;
+        try
+        {
+            var stopping = restart ? engine.Lifecycle.Restart(id) : engine.Lifecycle.Stop(id);
+            Assert.True(stopping.Accepted, stopping.Error);
+            await EngineFixture.WaitUntil(() => s.Process == null && s.StoppingProcess != null, "the stop to begin");
+
+            Assert.Equal(JobStatus.Succeeded, (await Run(engine.Lifecycle.Kill(id))).Status);
+            await EngineFixture.WaitUntil(() => p.HasExited, "the game to end", 5000);
+            Assert.Equal(JobStatus.Cancelled, (await stopping.Job!.Completion.WaitAsync(TimeSpan.FromSeconds(20))).Status);
+            Assert.Equal(ServerState.Stopped, s.State);
+            Assert.Null(s.Process);
+
+            // And it's usable again straight away.
+            Assert.Equal(JobStatus.Succeeded, (await Run(engine.Lifecycle.Start(id))).Status);
+            Assert.Equal(ServerState.Running, s.State);
+        }
+        finally { EngineFixture.KillQuietly(p); EngineFixture.KillQuietly(s.Process); }
+    }
+
+    [Fact]
+    public async Task Kill_is_refused_while_the_files_are_being_changed()
+    {
+        EngineFixture.CreateServer("166");
+        using var engine = await EngineFixture.StartEngineAsync();
+        var s = engine.Servers.Get("166")!;
+        s.SetState(ServerState.Restoring);
+        var refused = engine.Lifecycle.Kill("166");
+        Assert.False(refused.Accepted);
+        Assert.Contains("Activity", refused.Error);
+        Assert.Equal(ServerState.Restoring, s.State);
+    }
+
     [Fact]
     public async Task Restart_replaces_the_process()
     {

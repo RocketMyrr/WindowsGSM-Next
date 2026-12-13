@@ -53,7 +53,7 @@ export function setupBackupPanel(machine) {
             toast("Setup backup downloaded", { type: "good", text: passphrase ? `${inc} password(s) and token(s) included, protected by your passphrase.` : left ? `${left} password(s) and token(s) left out — you'll enter them again after restoring.` : "" });
             pass.value = again.value = "";
         }, "Couldn't make the backup") }, icon("download"), "Download setup backup");
-        return h("div", { class: "stack" }, h("h4", { text: "Back up" }), secrets, passFields, h("div", { class: "row" }, go));
+        return h("div", { class: "stack" }, h("h3", { text: "Back up" }), secrets, passFields, h("div", { class: "row" }, go));
     }
 
     function save(blob, name) {
@@ -91,7 +91,7 @@ export function setupBackupPanel(machine) {
                 paint();
             }, "Couldn't use that backup");
         } }, icon("restore"), "Restore…");
-        return h("div", { class: "stack" }, h("h4", { text: "Restore" }),
+        return h("div", { class: "stack" }, h("h3", { text: "Restore" }),
             h("div", { class: "form-grid" }, field("Setup backup", file), field("Passphrase", pass)), identity, h("div", { class: "row" }, go));
     }
 

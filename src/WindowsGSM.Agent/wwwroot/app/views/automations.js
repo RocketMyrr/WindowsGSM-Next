@@ -51,7 +51,11 @@ export default async function automations(host, { query, scope }) {
 
     async function load() {
         clear(body).append(loading());
-        try { rules = await get(base()); } catch (e) { clear(body).append(empty("warn", "Couldn't load automations", e.message)); return; }
+        const asked = machine;
+        let list;
+        try { list = await get(base()); } catch (e) { if (asked === machine) clear(body).append(empty("warn", "Couldn't load automations", e.message)); return; }
+        if (asked !== machine) return; // another machine was picked meanwhile
+        rules = list;
         clear(body);
         if (!rules.length) {
             body.append(empty("zap", "No automations yet", "Start from an idea, or make your own.",
@@ -61,7 +65,7 @@ export default async function automations(host, { query, scope }) {
         for (const r of rules) {
             const on = h("input", { type: "checkbox", checked: r.enabled, "aria-label": `${r.name || "Automation"} on or off` });
             on.addEventListener("change", async () => {
-                try { await put(`${base()}/${r.id}`, { ...r, enabled: on.checked }); r.enabled = on.checked; toast(on.checked ? "Automation on" : "Automation off", { type: "good", timeout: 2000 }); }
+                try { await put(`${base()}/${r.id}`, { ...r, enabled: on.checked }); r.enabled = on.checked; row.classList.toggle("disabled", !r.enabled); toast(on.checked ? "Automation on" : "Automation off", { type: "good", timeout: 2000 }); }
                 catch (e) { on.checked = !on.checked; toast(e.message, { type: "bad" }); }
             });
             const row = h("div", { class: ["list-item automation-row", !r.enabled && "disabled"] },

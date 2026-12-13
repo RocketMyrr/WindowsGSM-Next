@@ -1,6 +1,6 @@
 // Users & access: accounts, roles, and exactly which servers each person may touch.
 
-import { h, icon, clear, timeAgo, gameTile } from "../dom.js";
+import { h, icon, clear, redraw, timeAgo, gameTile } from "../dom.js";
 import { get, post, put, del } from "../api.js";
 import { store } from "../store.js";
 import { setCrumbs } from "../shell.js";
@@ -103,7 +103,8 @@ export default async function users(host, { scope }) {
         }
         role.addEventListener("change", paintRole);
 
-        function paintGrid() {
+        const paintGrid = () => redraw(grid, drawGrid);
+        function drawGrid() {
             const servers = store.sortedServers();
             clear(grid);
             if (!servers.length) { grid.append(h("div", { class: "small faint", text: store.multiMachine ? "No servers on any machine yet." : "No servers on this machine yet." })); return; }
@@ -134,8 +135,8 @@ export default async function users(host, { scope }) {
                 const tune = h("button", { type: "button", class: "btn ghost sm", "aria-expanded": String(custom), onclick: () => {
                     if (expanded.has(scopeKey)) expanded.delete(scopeKey); else expanded.add(scopeKey);
                     paintGrid();
-                } }, custom ? "Hide details" : "Fine-tune");
-                grid.append(h("div", { class: "grant-row" }, h("span", { class: "row truncate" }, gameTile(s.game, s.iconUrl, "sm", s.artUrl), h("b", { class: "truncate", text: s.name })), h("div", { class: "row" }, preset, tune), chips));
+                } }, "Fine-tune");
+                grid.append(h("div", { class: "grant-row", dataset: { key: scopeKey } }, h("span", { class: "row truncate" }, gameTile(s.game, s.iconUrl, "sm", s.artUrl), h("b", { class: "truncate", text: s.name })), h("div", { class: "row" }, preset, tune), chips));
             }
         }
         const presetOf = set => Object.entries(PRESETS).find(([, caps]) => caps.length === set.size && caps.every(c => set.has(c)))?.[0] || "";
@@ -154,7 +155,7 @@ export default async function users(host, { scope }) {
             title: isNew ? "Add a person" : `Edit ${user.username}`, iconName: "user", wide: true,
             body: h("div", { class: "stack" },
                 h("div", { class: "form-grid" }, nameField, pwField),
-                h("div", { class: "form-grid" }, field("Role", role, { help: ["Owner: everything, including agent settings and other owners.", "Admin: every server, users, plugins and machines.", "Operator: start, stop, restart, console and settings — on the servers you give them.", "Viewer: can look at the servers you give them, but not change anything.", "Member: only what you grant per server below."] }), enabled),
+                h("div", { class: "form-grid" }, field("Role", role, { help: ["Owner: everything, including agent settings and other owners.", "Admin: every server, users, plugins and machines.", "Operator: start, stop, restart, update, back up and use the console — on every server.", "Viewer: can look at every server, but not change anything.", "Member: only the servers you give them below — pick this for a friend with their own server."] }), enabled),
                 localOnly,
                 roleHint,
                 grantsSection),

@@ -124,6 +124,11 @@ public sealed class DiskSpace
         {
             string dir = ServerPath.GetServers(s.Id);
             leftovers.AddRange(Dirs(dir, ".restore-staging-*", SearchOption.TopDirectoryOnly));
+            // Next to the files themselves (which may be on another drive): what a full restore was swapping. The old
+            // copy only while the server's files are there — after a power cut mid-swap it can be the only one.
+            string real = ServerLocation.RealPath(s.Id), beside = Path.GetDirectoryName(real)!;
+            leftovers.AddRange(Dirs(beside, BackupService.StagingPrefix(s.Id) + "*", SearchOption.TopDirectoryOnly));
+            if (Directory.Exists(real) && Directory.EnumerateFileSystemEntries(real).Any()) { leftovers.AddRange(Dirs(beside, Path.GetFileName(real) + ".wgsm-old-*", SearchOption.TopDirectoryOnly)); }
             leftovers.AddRange(Entries(ServerPath.GetServersServerFiles(s.Id), "*.wgsm-old-*", SearchOption.AllDirectories));
             try { leftovers.AddRange(Files(BackupSettings.Load(s.Id).ResolveLocation(), "*.partial", SearchOption.TopDirectoryOnly)); } catch { }
         }

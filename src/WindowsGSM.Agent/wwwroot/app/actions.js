@@ -11,7 +11,7 @@ export const ACTIONS = {
     start: { label: "Start", icon: "play", cap: "Start", when: s => s.state === "Stopped" },
     stop: { label: "Stop", icon: "stop", cap: "Stop", when: s => s.state === "Running" },
     restart: { label: "Restart", icon: "restart", cap: "Restart", when: s => s.state === "Running" },
-    kill: { label: "Force stop", icon: "kill", cap: "Kill", when: s => s.state !== "Stopped", danger: true,
+    kill: { label: "Force stop", icon: "kill", cap: "Kill", when: s => ["Running", "Starting", "Stopping", "Restarting"].includes(s.state), danger: true,
         confirm: s => ({ title: `Force stop ${s.name}?`, message: "Ends the server process immediately, without a clean shutdown. Unsaved game progress may be lost. Use it when a server is stuck.", confirmLabel: "Force stop", danger: true }) },
     update: { label: "Update", icon: "update", cap: "Update", when: s => s.state === "Stopped" },
     validate: { label: "Verify files", icon: "validate", cap: "Update", when: s => s.state === "Stopped",

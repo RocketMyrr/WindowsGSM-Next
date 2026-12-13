@@ -31,14 +31,36 @@ if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $app | Out-Null
 Write-Host "Building WindowsGSM $Version → $stage"
 
-foreach ($project in "src\WindowsGSM.Agent", "src\WindowsGSM.Desktop") {
-    dotnet publish (Join-Path $repo $project) -c Release -r win-x64 --self-contained true -o $app @versionArgs -nologo -v quiet
+# Two programs share one folder. Each is built on its own and the agent's files go in last: published straight into
+# one folder, the newer-dated copy of a shared library won, whatever its version — and the agent didn't start.
+foreach ($project in "WindowsGSM.Desktop", "WindowsGSM.Agent") {
+    $part = Join-Path $Out "parts\$project"
+    if (Test-Path $part) { Remove-Item $part -Recurse -Force }
+    dotnet publish (Join-Path $repo "src\$project") -c Release -r win-x64 --self-contained true -o $part @versionArgs -nologo -v quiet
     if ($LASTEXITCODE -ne 0) { throw "Publishing $project failed." }
+    Copy-Item (Join-Path $part "*") $app -Recurse -Force
 }
 dotnet build (Join-Path $repo "src\WindowsGSM.Launcher") -c Release -o (Join-Path $Out "launcher") @versionArgs -nologo -v quiet
 if ($LASTEXITCODE -ne 0) { throw "Building the launcher failed." }
 Copy-Item (Join-Path $Out "launcher\WindowsGSM.exe"), (Join-Path $Out "launcher\WindowsGSM.exe.config") $stage
 Get-ChildItem $app -Filter *.pdb | Remove-Item
+$runtime = (Get-Content (Join-Path $app "wgsm-agent.runtimeconfig.json") -Raw | ConvertFrom-Json).runtimeOptions.includedFrameworks
+Write-Host "Includes $(($runtime | ForEach-Object { "$($_.name) $($_.version)" }) -join ', ')"
+
+# The tests run on the build output, not on this package: start the packaged agent once, on an empty folder.
+$try = Join-Path $Out "try"
+if (Test-Path $try) { Remove-Item $try -Recurse -Force }
+New-Item -ItemType Directory -Force (Join-Path $try "configs\next") | Out-Null
+'{ "Port": 18971 }' | Set-Content (Join-Path $try "configs\next\agent.json") -Encoding ASCII
+$agent = Start-Process (Join-Path $app "wgsm-agent.exe") "--no-autostart --data `"$try`"" -PassThru -WindowStyle Hidden -RedirectStandardError (Join-Path $try "error.txt") -RedirectStandardOutput (Join-Path $try "output.txt")
+$answer = $null
+try {
+    foreach ($second in 1..60) {
+        try { $answer = Invoke-RestMethod "http://localhost:18971/api/v2/health" -TimeoutSec 5; break } catch { if ($agent.HasExited) { break }; Start-Sleep 1 }
+    }
+} finally { if (-not $agent.HasExited) { $agent.Kill(); $agent.WaitForExit() } }
+if (-not $answer) { throw "The packaged agent doesn't start:`n$(Get-Content (Join-Path $try "error.txt"), (Join-Path $try "output.txt") -Raw)" }
+Write-Host "The packaged agent starts and answers."
 
 @"
 WindowsGSM $Version

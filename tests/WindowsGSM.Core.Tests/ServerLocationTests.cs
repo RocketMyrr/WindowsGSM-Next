@@ -112,6 +112,7 @@ public class ServerLocationTests
             Assert.Equal(real, ServerLocation.RealPath("237"));
             Assert.Equal("day 1", File.ReadAllText(Path.Combine(real, "save.dat")));  // …with the restored files there
             Assert.Empty(Directory.GetDirectories(Path.GetDirectoryName(real)!, "*.wgsm-old-*")); // the replaced copy was cleaned up
+            Assert.Empty(Directory.GetDirectories(Path.GetDirectoryName(real)!, ".restore-staging-*"));
         }
         finally
         {

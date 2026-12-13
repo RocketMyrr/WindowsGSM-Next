@@ -63,6 +63,12 @@ namespace WindowsGSM.Engine.Servers
         public Process? Process { get { lock (_gate) { return _process; } } }
         private Process? _process;
 
+        /// <summary>The game while a stop waits for it to exit (<see cref="Process"/> is cleared by then): what Force stop ends.</summary>
+        internal volatile Process? StoppingProcess;
+
+        /// <summary>Counts force stops: an operation that sees it change was interrupted, and gives up without touching the server.</summary>
+        internal int Kills;
+
         /// <summary>The game's own console window (for servers driven by typing into it). Zero if none.</summary>
         public IntPtr ConsoleWindow { get; internal set; }
 

@@ -6,7 +6,7 @@ import { store } from "./store.js";
 import { navigate, serverPath } from "./router.js";
 import { ACTIONS, runAction } from "./actions.js";
 import { can, canInstall } from "./perms.js";
-import { statusOf, modal } from "./ui.js";
+import { statusOf, modal, dialogs } from "./ui.js";
 import { applyTheme, currentTheme } from "./theme.js";
 import { openReport } from "./report.js";
 
@@ -140,6 +140,7 @@ export function openPalette() {
 
     function close() {
         if (!open) return;
+        dialogs.delete(close);
         scrim.remove();
         document.removeEventListener("keydown", onKey, true);
         open = null;
@@ -147,7 +148,7 @@ export function openPalette() {
     }
 
     function onKey(e) {
-        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); return; }
+        if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); close(); return; }
         if (e.key === "ArrowDown") { e.preventDefault(); active = (active + 1) % Math.max(1, shown.length); mark(); }
         else if (e.key === "ArrowUp") { e.preventDefault(); active = (active - 1 + shown.length) % Math.max(1, shown.length); mark(); }
         else if (e.key === "Enter") { e.preventDefault(); if (shown[active]) choose(shown[active]); }
@@ -158,12 +159,11 @@ export function openPalette() {
     scrim.addEventListener("mousedown", e => { if (e.target === scrim) close(); });
     document.addEventListener("keydown", onKey, true);
     document.body.append(scrim);
-    open = { input, close };
+    open = { input };
+    dialogs.add(close);
     paint();
     input.focus();
 }
-
-export function closePalette() { if (open) open.close(); }
 
 const SHORTCUTS = [
     [["Ctrl", "K"], "Search and jump anywhere (also ⌘K)"],

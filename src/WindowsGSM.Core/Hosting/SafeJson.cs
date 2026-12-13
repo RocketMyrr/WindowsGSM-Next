@@ -147,18 +147,23 @@ namespace WindowsGSM.Hosting
 
         private static void WriteText(string file, byte[] bytes)
         {
-            lock (_writeLocks.GetOrAdd(Path.GetFullPath(file), _ => new object()))
+            lock (_writeLocks.GetOrAdd(Path.GetFullPath(file), _ => new object())) { WhenFree(() => WriteOnce(file, bytes)); }
+        }
+
+        /// <summary>
+        /// Runs a file write, trying again while something else has the file open. NEXT: antivirus, indexing or a backup
+        /// tool can hold a file for a moment; that's worth a short wait rather than a lost save (many callers save
+        /// best-effort and never see the error).
+        /// </summary>
+        internal static void WhenFree(Action write)
+        {
+            for (int attempt = 1; ; attempt++)
             {
-                // NEXT: antivirus, indexing or a backup tool can hold the file for a moment; that's worth a short wait
-                // rather than a lost save (many callers save best-effort and never see the error).
-                for (int attempt = 1; ; attempt++)
+                try { write(); return; }
+                // About 3 s in all (0.1, 0.2 … then 0.5 s apart): a scan or a backup tool's look usually takes less.
+                catch (Exception ex) when (attempt < 9 && (ex is IOException or UnauthorizedAccessException) && ex is not (DirectoryNotFoundException or PathTooLongException))
                 {
-                    try { WriteOnce(file, bytes); return; }
-                    // About 3 s in all (0.1, 0.2 … then 0.5 s apart): a scan or a backup tool's look usually takes less.
-                    catch (Exception ex) when (attempt < 9 && (ex is IOException or UnauthorizedAccessException) && ex is not (DirectoryNotFoundException or PathTooLongException))
-                    {
-                        System.Threading.Thread.Sleep(Math.Min(100 * attempt, 500));
-                    }
+                    System.Threading.Thread.Sleep(Math.Min(100 * attempt, 500));
                 }
             }
         }

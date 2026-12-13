@@ -133,14 +133,19 @@ namespace WindowsGSM.Engine.Services
         }
 
         /// <summary>
-        /// Force-terminates the server. Always allowed — it interrupts whatever else is running on the server,
-        /// and it's the way out of a server stuck in Starting/Stopping.
+        /// Force-terminates the server: it interrupts a start, stop or restart, and it's the way out of a server stuck in
+        /// one. NEXT: not while its files are being changed (an update, a backup, a restore…) with no game running —
+        /// there's nothing to end, and letting the next start in half-way through would ruin the files.
         /// </summary>
         public OperationRequest Kill(string id)
         {
             var s = _servers.Get(id);
             if (s == null) { return OperationRequest.Rejected($"Server {id} doesn't exist."); }
-            if (s.State == ServerState.Stopped && s.Process == null) { return OperationRequest.Rejected($"{s.Name} isn't running."); }
+            if (s.Process == null && s.StoppingProcess == null && s.State is not (ServerState.Starting or ServerState.Stopping or ServerState.Restarting))
+            {
+                return OperationRequest.Rejected(s.State == ServerState.Stopped ? $"{s.Name} isn't running."
+                    : $"{s.Name} is {Describe(s.State)}: there's no game running to force stop. Cancel that under Activity instead.");
+            }
             _gate.TryBegin(id, OperationKind.Kill, "Kill", out var lease, out _); // Kill always gets the gate
 
             return OperationRequest.Running(_jobs.Start("kill", id, $"Kill {s.Name}", ctx =>
@@ -221,13 +226,16 @@ namespace WindowsGSM.Engine.Services
                 return invalid.Trim();
             }
 
+            int kills = s.Kills;
             await RunPreStartStepsAsync(s, reason, job).ConfigureAwait(false);
+            GiveUpIfKilled(s, kills, job);
 
             s.SetState(ServerState.Starting);
             _log.Write(s.Id, "Action: Start" + Notes(reason));
             job.Report(stage: "Starting server");
 
             string? error = await BeginStartAsync(s, job).ConfigureAwait(false);
+            GiveUpIfKilled(s, kills, job);
             if (error != null)
             {
                 s.SetState(ServerState.Stopped);
@@ -259,7 +267,9 @@ namespace WindowsGSM.Engine.Services
             _log.Write(s.Id, "Action: Stop");
             job.Report(stage: "Stopping server");
 
+            int kills = s.Kills;
             bool graceful = await BeginStopAsync(s, p).ConfigureAwait(false);
+            GiveUpIfKilled(s, kills, job);
             _log.Write(s.Id, "Server: Stopped");
             if (!graceful) { _log.Write(s.Id, "[NOTICE] Server fail to stop gracefully"); }
             await RunAfterStopScriptAsync(s, job).ConfigureAwait(false);
@@ -275,16 +285,20 @@ namespace WindowsGSM.Engine.Services
             s.SetState(ServerState.Restarting);
             _log.Write(s.Id, "Action: Restart");
             job.Report(stage: "Stopping server");
+            int kills = s.Kills;
             await BeginStopAsync(s, p).ConfigureAwait(false);
+            GiveUpIfKilled(s, kills, job);
             await RunAfterStopScriptAsync(s, job).ConfigureAwait(false);
             await Task.Delay(RestartPause).ConfigureAwait(false);
 
             s.ReloadConfig();
             await RunPreStartStepsAsync(s, StartReason.Restart, job).ConfigureAwait(false);
             await Task.Delay(RestartPause).ConfigureAwait(false);
+            GiveUpIfKilled(s, kills, job);
 
             job.Report(stage: "Starting server");
             string? error = await BeginStartAsync(s, job).ConfigureAwait(false);
+            GiveUpIfKilled(s, kills, job);
             if (error != null)
             {
                 s.SetState(ServerState.Stopped);
@@ -323,7 +337,8 @@ namespace WindowsGSM.Engine.Services
 
         private string? KillCore(ServerInstance s)
         {
-            var p = s.Process;
+            Interlocked.Increment(ref s.Kills); // a start, stop or restart under way gives up (it would bring the server back)
+            var p = s.Process ?? s.StoppingProcess;
             _log.Write(s.Id, "Actions: Kill");
             if (p != null)
             {
@@ -337,6 +352,12 @@ namespace WindowsGSM.Engine.Services
             s.SetState(ServerState.Stopped);
             _log.Write(s.Id, "Server: Killed");
             return null;
+        }
+
+        /// <summary>Ends an operation that a force stop interrupted; the force stop has set the server's state itself.</summary>
+        private static void GiveUpIfKilled(ServerInstance s, int kills, JobContext job)
+        {
+            if (s.Kills != kills) { job.Abandon("The server was force stopped."); }
         }
 
         // ─────────────────────────────── Start / stop mechanics ───────────────────────────────
@@ -372,6 +393,7 @@ namespace WindowsGSM.Engine.Services
         /// <summary>Launches the game process. Returns an error message, or null once it's up.</summary>
         private async Task<string?> BeginStartAsync(ServerInstance s, JobContext job)
         {
+            int kills = s.Kills;
             // NEXT: game files on a drive that isn't connected: say so, rather than let the game fail oddly.
             if (ServerLocation.Problem(s.Id) is string missing) { return missing; }
             FixServerIp(s);
@@ -460,6 +482,8 @@ namespace WindowsGSM.Engine.Services
             s.ConsoleWindow = IntPtr.Zero;
             s.ConsoleWindowVisible = false;
 
+            GiveUpIfKilled(s, kills, job); // the checks and the before-start script can take a while
+
             // NEXT: a game whose console isn't captured gets a console window of its own (ConsoleHost) — before, it
             // shared the agent's invisible one, so "Show the console window" had nothing to show.
             Process? p;
@@ -485,6 +509,12 @@ namespace WindowsGSM.Engine.Services
             {
                 s.ClearProcessIf(p);
                 return $"The server exited immediately (exit code {SafeExitCode(p)}).";
+            }
+            if (s.Kills != kills) // force stopped just as it was being started
+            {
+                s.ClearProcessIf(p);
+                try { p.Kill(entireProcessTree: true); } catch { /* already gone */ }
+                GiveUpIfKilled(s, kills, job);
             }
             s.Reattached = false; // a fresh run: its console is ours again
 
@@ -596,10 +626,18 @@ namespace WindowsGSM.Engine.Services
         /// </summary>
         private async Task<bool> BeginStopAsync(ServerInstance s, Process p)
         {
+            try { return await StopGameAsync(s, p).ConfigureAwait(false); }
+            finally { if (ReferenceEquals(s.StoppingProcess, p)) { s.StoppingProcess = null; } }
+        }
+
+        private async Task<bool> StopGameAsync(ServerInstance s, Process p)
+        {
+            int kills = s.Kills;
             if (BeforeStop != null && !p.HasExited)
             {
                 try { await BeforeStop(s).WaitAsync(TimeSpan.FromMinutes(5)).ConfigureAwait(false); } catch { /* never block a stop */ }
             }
+            s.StoppingProcess = p; // first: a force stop must always find the game in one or the other
             s.ClearProcessIf(p); // this exit is expected, not a crash
 
             // Plugins type their stop command into p.MainWindowHandle; make sure it's the game's window.
@@ -656,6 +694,7 @@ namespace WindowsGSM.Engine.Services
                 }
             }
 
+            if (s.Kills != kills) { return true; } // force stopped meanwhile: that has cleaned up (and it may be starting again)
             ClearPidCache(s.Id);
             s.StartedAt = null;
 
@@ -689,6 +728,8 @@ namespace WindowsGSM.Engine.Services
             {
                 job.Report(stage: step.Name);
                 try { await step.RunAsync(s, reason, job).ConfigureAwait(false); }
+                // NEXT: cancelling a start during its backup or update started the server anyway.
+                catch (OperationCanceledException) when (job.Cancellation.IsCancellationRequested) { s.SetState(ServerState.Stopped); throw; }
                 catch (Exception ex) { _log.Write(s.Id, $"[ERROR] {step.Name} failed: {ex.Message}"); }
             }
         }
@@ -770,17 +811,22 @@ namespace WindowsGSM.Engine.Services
                 int seconds = (int)Math.Round(decision.Delay.TotalSeconds);
                 _log.Write(s.Id, $"[Crash Loop] {decision.CrashesInWindow} crashes in {minutes} min — delaying auto-restart {seconds}s (backoff).");
                 job.Report(stage: $"Waiting {seconds}s before restarting (crash backoff)");
-                await Task.Delay(decision.Delay, job.Cancellation).ConfigureAwait(false);
+                // Cancelled: it stays down (it was left as "Restarting", with neither Start nor Stop possible).
+                try { await Task.Delay(decision.Delay, job.Cancellation).ConfigureAwait(false); }
+                catch (OperationCanceledException) { s.SetState(ServerState.Stopped); throw; }
 
                 // Bail if the user intervened (kill, or auto-restart turned off) during the wait.
                 s.ReloadConfig();
                 if (s.State != ServerState.Restarting || !s.Config.AutoRestart) { return null; }
             }
 
+            int kills = s.Kills;
             await RunPreStartStepsAsync(s, StartReason.AutoRestart, job).ConfigureAwait(false);
+            GiveUpIfKilled(s, kills, job);
 
             job.Report(stage: "Starting server");
             string? error = await BeginStartAsync(s, job).ConfigureAwait(false);
+            GiveUpIfKilled(s, kills, job);
             if (error != null)
             {
                 s.SetState(ServerState.Stopped);

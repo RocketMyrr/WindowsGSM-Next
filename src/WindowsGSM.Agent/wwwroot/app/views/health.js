@@ -12,7 +12,7 @@ import { reportUrl } from "../report.js";
 const ORDER = { Fail: 0, Warning: 1, Info: 2, Pass: 3 };
 const ICONS = { Pass: "checkCircle", Fail: "xCircle", Warning: "warn", Info: "info" };
 
-export default async function health(host, { query }) {
+export default async function health(host, { query, scope }) {
     setCrumbs({ label: "Health checks" });
     let machine = store.machines.has(query.get("machine")) ? query.get("machine") : store.localId;
     const title = h("p");
@@ -34,7 +34,11 @@ export default async function health(host, { query }) {
     async function run() {
         clear(groups).append(loading("Checking…"));
         const base = "/machines/" + encodeURIComponent(machine);
-        const [checks, broken] = await Promise.all([get(base + "/readiness"), get(base + "/plugins/broken").catch(() => [])]);
+        const asked = machine;
+        let checks, broken;
+        try { [checks, broken] = await Promise.all([get(base + "/readiness"), get(base + "/plugins/broken").catch(() => [])]); }
+        catch (e) { if (asked === machine) clear(groups).append(empty("warn", "Couldn't run the checks", e.message)); return; }
+        if (!scope.alive || asked !== machine) return; // another machine was picked meanwhile
         const count = s => checks.filter(c => c.status === s).length;
         clear(summary).append(
             stat("checkCircle", "Passed", count("Pass"), "green"),

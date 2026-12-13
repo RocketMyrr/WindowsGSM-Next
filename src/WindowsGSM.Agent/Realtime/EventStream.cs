@@ -55,7 +55,9 @@ public sealed class EventStream : IDisposable
     private readonly Entry?[] _ring = new Entry?[BufferSize];
     private readonly List<Client> _clients = new();
     private readonly IDisposable _subscription;
-    private long _seq;
+    // Starts at the time (µs), not 0, so numbers never repeat after a restart: a browser that was connected before
+    // it gets "reset" and refetches, instead of waiting for numbers it has already seen. Still exact in JavaScript.
+    private long _seq = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() * 1000;
 
     public EventStream(AgentContext ctx)
     {
@@ -247,8 +249,9 @@ public sealed class EventStream : IDisposable
             if (!first || msg.Since is not long since) { return; }
 
             // Replay what was missed — under the lock, so live events queue strictly after it.
-            long oldest = Math.Max(1, _seq - BufferSize + 1);
-            if (since + 1 < oldest)
+            // (A number from the future is from before a restart, if the PC's clock was set back meanwhile.)
+            long oldest = _seq - BufferSize + 1;
+            if (since + 1 < oldest || since > _seq)
             {
                 client.Queue.Writer.TryWrite(Envelope("reset", new { seq = _seq, reason = "Too many events were missed — refetch, then carry on from this seq." }));
                 return;

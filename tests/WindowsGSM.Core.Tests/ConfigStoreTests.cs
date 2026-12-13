@@ -113,6 +113,18 @@ public class ConfigStoreTests
     }
 
     [Fact]
+    public async Task A_setting_saves_while_something_is_reading_the_config()
+    {
+        WriteRaw("507", "servername=\"Before\"");
+        string file = ServerPath.GetServersConfigs("507", "WindowsGSM.cfg");
+        var reading = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var letGo = Task.Run(async () => { await Task.Delay(300); reading.Dispose(); });
+        ServerConfig.SetSetting("507", ServerConfig.SettingName.ServerName, "After"); // failed with "access denied"
+        await letGo;
+        Assert.Contains("servername=\"After\"", File.ReadAllText(file));
+    }
+
+    [Fact]
     public void SetSetting_on_a_missing_config_does_nothing()
     {
         _ = TestData.DataRoot;

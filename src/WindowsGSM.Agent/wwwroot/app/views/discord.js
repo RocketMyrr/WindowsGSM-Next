@@ -5,6 +5,7 @@ import { h, icon, clear, append } from "../dom.js";
 import { get, put } from "../api.js";
 import { store } from "../store.js";
 import { setCrumbs } from "../shell.js";
+import { guardUnsaved } from "../router.js";
 import { field, input, toggle, toast, busy, modal, confirm, segmented, empty, loading } from "../ui.js";
 
 export default async function discordBot(host, { scope }) {
@@ -20,6 +21,7 @@ export default async function discordBot(host, { scope }) {
     clear(host);
 
     let admins = cfg.admins.map(a => ({ ...a }));
+    let unsaved = null;
     const statusBox = h("div");
     const enabled = toggle("Bot is on", cfg.enabled, { hint: "Connects to Discord and answers /panel, /list and /stats.", help: "Needs a bot of your own: create an application at discord.com/developers, add a Bot, copy its token below, and invite it to your Discord with the applications.commands and bot scopes." });
     const token = input({ type: "password", class: "input mono", autocomplete: "off", placeholder: cfg.hasToken ? `Saved (${cfg.tokenHint || "hidden"}) — paste a new one to replace it` : "Paste the bot token" });
@@ -72,6 +74,7 @@ export default async function discordBot(host, { scope }) {
     if (cfg.memberOf && !cfg.enabled) { enabled.input.disabled = true; }
 
     function paintAdmins() {
+        unsaved?.check();
         clear(adminList);
         if (!admins.length) {
             adminList.append(h("div", { class: "empty compact" }, icon("users"),
@@ -92,6 +95,7 @@ export default async function discordBot(host, { scope }) {
         }
     }
     paintAdmins();
+    unsaved = guardUnsaved(host, () => JSON.stringify([enabled.input.checked, token.value, guild.value, botName.value, post.input.checked, admins]), "Your changes to the Discord bot haven't been saved.");
 
     function scopeSummary(servers) {
         if (servers.includes("*")) return "All servers";
@@ -161,6 +165,7 @@ export default async function discordBot(host, { scope }) {
                 botName: botName.value.trim() || null, postActions: post.input.checked, admins,
             });
             token.value = "";
+            unsaved.saved();
             token.placeholder = res.hasToken ? `Saved (${res.tokenHint || "hidden"}) — paste a new one to replace it` : "Paste the bot token";
             paintStatus(res.status);
             toast(res.status.state === "Error" ? "Saved, but the bot couldn't connect" : "Saved", { type: res.status.state === "Error" ? "bad" : "good", text: res.status.state === "Error" ? res.status.error : "" });

@@ -35,10 +35,11 @@ export default async function storage(host, { query, scope }) {
 
     async function load(fresh) {
         clear(cleanup).append(loading("Measuring… (big servers take a few seconds)"));
+        const asked = machine;
         let r;
         try { r = await get(base() + (fresh ? "?fresh=true" : "")); }
-        catch (e) { clear(cleanup).append(empty("warn", "Couldn't measure", e.message)); return; }
-        if (!scope.alive) return;
+        catch (e) { if (asked === machine) clear(cleanup).append(empty("warn", "Couldn't measure", e.message)); return; }
+        if (!scope.alive || asked !== machine) return; // another machine was picked meanwhile: not its files
         scanned.textContent = "measured " + timeAgo(r.at);
 
         clear(drives).append(...r.drives.map(d => {

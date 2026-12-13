@@ -85,6 +85,21 @@ public class HistoryTests
     }
 
     [Fact]
+    public async Task A_deleted_servers_history_goes_with_it()
+    {
+        var t0 = DateTimeOffset.UtcNow.AddMinutes(-20);
+        History.Record("gone", t0, 5, 100, players: 2);
+        History.Record("gone", t0.AddMinutes(1), 5, 100);
+        History.RecordPlayers("gone", new[] { "Dave" }, t0);
+        History.Flush();
+        Assert.NotNull(History.Uptime("gone", DateTimeOffset.UtcNow).Day);
+
+        _f.Engine.Events.Publish(new WindowsGSM.Engine.Events.ServerListChanged("gone", Removed: true));
+        await WindowsGSM.Core.Tests.EngineFixture.WaitUntil(() => History.Uptime("gone", DateTimeOffset.UtcNow).Day == null, "the history to go", 5000);
+        Assert.Empty(History.TopPlayers("gone", 7, 10));
+    }
+
+    [Fact]
     public void Uptime_counts_running_minutes_since_the_server_was_first_seen_and_peaks_add_up()
     {
         var now = DateTimeOffset.UtcNow;

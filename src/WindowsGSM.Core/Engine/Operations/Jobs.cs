@@ -36,6 +36,13 @@ namespace WindowsGSM.Engine.Operations
         /// <summary>Updates the progress bar and/or the stage text ("Downloading…"). Null leaves a value as is.</summary>
         public void Report(int? percent = null, string? stage = null) => _job.Update(percent, stage);
 
+        /// <summary>Ends this job as cancelled: something it can't carry on after happened (a force stop).</summary>
+        internal void Abandon(string why)
+        {
+            _job.Cancellation.Cancel();
+            throw new OperationCanceledException(why);
+        }
+
         /// <summary>Adds a line to the job's log (the last 200 are kept).</summary>
         public void Log(string line) => _job.AppendLog(line);
     }

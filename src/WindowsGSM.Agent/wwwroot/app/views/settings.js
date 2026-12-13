@@ -5,7 +5,8 @@ import { h, icon, clear } from "../dom.js";
 import { get, post, put } from "../api.js";
 import { store } from "../store.js";
 import { setCrumbs } from "../shell.js";
-import { field, input, toggle, toast, toastError, busy, segmented, confirm, helpButton, modal } from "../ui.js";
+import { guardUnsaved } from "../router.js";
+import { field, input, toggle, toast, toastError, busy, segmented, confirm, helpButton, modal, loading } from "../ui.js";
 import { updatesPanel } from "./updates.js";
 import { steamPanel } from "./steam.js";
 import { offsitePanel } from "./offsite.js";
@@ -17,6 +18,7 @@ export default async function settings(host, { scope }) {
         host.append(h("div", { class: "callout warn" }, icon("lock"), h("span", { text: "Only owners can change the agent's settings." })));
         return;
     }
+    host.append(loading()); // asking Windows about its startup tasks takes a moment
     const [cfg, startup, cert, fw] = await Promise.all([get("/agent/settings"), get("/agent/startup"), get("/agent/certificate").catch(() => null), get("/agent/firewall").catch(() => null)]);
 
     const machineName = input({ value: cfg.machineName });
@@ -81,20 +83,22 @@ export default async function settings(host, { scope }) {
         "Self-signed: encrypted straight away, but browsers warn once. My certificate: one you already have. Let's Encrypt: free and trusted by every browser, renewed automatically — needs a domain and port 80 forwarded.",
         "Restart the agent after changing it."]);
     const restartNote = h("div", { class: "callout warn", hidden: true }, icon("restart"), h("span", { text: "Saved. Restart the agent for network and HTTPS changes to take effect." }));
+    const values = () => ({
+        machineId: cfg.machineId, machineName: machineName.value.trim(), port: Number(port.value), exposeToNetwork: network.input.checked,
+        useHttps: httpsMode !== "off", certPath: httpsMode === "cert" ? certPath.value.trim() : "", keyPath: httpsMode === "cert" ? keyPath.value.trim() : "",
+        certPassword: certPassword.value ? certPassword.value : null,
+        acmeEnabled: httpsMode === "acme", acmeDomain: domain.value.trim(), acmeEmail: email.value.trim(), acmeStaging: staging.input.checked,
+        sessionHours: Number(sessionHours.value),
+    });
     const save = h("button", { class: "btn primary", onclick: () => busy(save, async () => {
-        await put("/agent/settings", {
-            machineId: cfg.machineId, machineName: machineName.value.trim(), port: Number(port.value), exposeToNetwork: network.input.checked,
-            useHttps: httpsMode !== "off", certPath: httpsMode === "cert" ? certPath.value.trim() : "", keyPath: httpsMode === "cert" ? keyPath.value.trim() : "",
-            certPassword: certPassword.value ? certPassword.value : null,
-            acmeEnabled: httpsMode === "acme", acmeDomain: domain.value.trim(), acmeEmail: email.value.trim(), acmeStaging: staging.input.checked,
-            sessionHours: Number(sessionHours.value),
-        });
+        await put("/agent/settings", values());
+        unsaved.saved();
         restartNote.hidden = false;
         await store.refreshMachine();
         toast("Settings saved", { type: "good" });
     }, "Settings not saved") }, icon("save"), "Save settings");
 
-    host.append(
+    clear(host).append(
         h("div", { class: "page-head" }, h("div", {}, h("h1", { text: "Agent settings" }), h("p", {}, "This machine's agent. Machine id ", h("code", { text: cfg.machineId }))),
             store.me.isOwner ? h("div", { class: "actions" }, restartButton()) : null),
         restartNote,
@@ -111,6 +115,7 @@ export default async function settings(host, { scope }) {
             h("section", { class: "panel settings-section" }, h("div", { class: "panel-head" }, icon("update"), h("h2", { text: "Updates" })),
                 h("div", { class: "panel-body" }, updatesPanel(store.localId, scope)))),
         h("div", { class: "row" }, h("span", { class: "spacer" }), save));
+    const unsaved = guardUnsaved(host, () => JSON.stringify(values()), "Your changes to the agent's settings haven't been saved.");
 }
 
 /** Restarts the agent (owners). Game servers keep running; the panel reconnects on its own. */

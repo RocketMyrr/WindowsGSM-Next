@@ -116,7 +116,7 @@ export default async function addonsTab(host, { id, machine, key, scope }) {
                         if (existing) {
                             await put(srv(machine, id, `/addons/custom/${existing.id}`), body);
                             close(true);
-                            toast("Saved — Reinstall to download it now", { type: "success", timeout: 3000 });
+                            toast("Saved — Reinstall to download it now", { type: "good", timeout: 3000 });
                             load();
                             return;
                         }

@@ -1,6 +1,6 @@
 // Who's online (live, from the game's own query), who plays most, and who came by recently.
 
-import { h, icon, clear, fmtDuration, timeAgo, fmtDateTime } from "../../dom.js";
+import { h, icon, clear, copyText, fmtDuration, timeAgo, fmtDateTime } from "../../dom.js";
 import { get, post, srv } from "../../api.js";
 import { store } from "../../store.js";
 import { empty, isRunning, promptText, toast, toastError, showMenu, segmented, input, busy, confirm } from "../../ui.js";
@@ -90,7 +90,7 @@ export default async function playersTab(host, { id, machine, key, server, scope
                     h("td", {}, h("div", { class: "score" }, h("span", { class: "num", text: p.score ?? 0 }), h("span", { class: "score-bar" }, bar))),
                     h("td", { class: "num muted", text: p.connectedSeconds != null ? fmtDuration(p.connectedSeconds) : "—" }),
                     h("td", { class: "actions" }, can(server(), "Console") ? h("button", { class: "btn ghost sm icon-only", "aria-label": `Actions for ${p.name}`, onclick: e => showMenu(e.currentTarget, [
-                        { label: "Copy name", icon: "copy", onClick: () => navigator.clipboard.writeText(p.name) },
+                        { label: "Copy name", icon: "copy", onClick: () => copyText(p.name) },
                         { label: "Kick… (sends 'kick <name>')", icon: "logout", onClick: () => sendCommand(`kick "${p.name}"`) },
                     ]) }, icon("more")) : null));
             }))));

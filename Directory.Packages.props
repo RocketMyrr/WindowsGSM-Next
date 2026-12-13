@@ -3,20 +3,20 @@
   <ItemGroup>
     <!-- Engine (versions match the legacy app so behaviour doesn't shift underneath the port) -->
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
-    <PackageVersion Include="Microsoft.Extensions.DependencyModel" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyModel" Version="11.0.1" />
     <PackageVersion Include="NCrontab.Signed" Version="3.4.0" />
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageVersion Include="SharpZipLib" Version="1.4.2" />
     <PackageVersion Include="SteamKit2" Version="3.5.0" />
-    <PackageVersion Include="System.Management" Version="11.0.0" />
+    <PackageVersion Include="System.Management" Version="11.0.1" />
     <PackageVersion Include="CoreRCON" Version="5.4.2" />
     <!-- Agent -->
     <PackageVersion Include="Certes" Version="4.1.0" />
     <PackageVersion Include="AWSSDK.S3" Version="4.1.4" />
     <PackageVersion Include="FluentFTP" Version="55.1.0" />
     <PackageVersion Include="SSH.NET" Version="2026.0.1" />
-    <PackageVersion Include="Microsoft.Extensions.FileProviders.Embedded" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.Extensions.FileProviders.Embedded" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.1" />
     <PackageVersion Include="Discord.Net.WebSocket" Version="3.20.2" />
     <PackageVersion Include="Fido2" Version="4.3.3" />
     <!-- Desktop -->

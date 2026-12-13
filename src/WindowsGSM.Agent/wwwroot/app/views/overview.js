@@ -1,7 +1,7 @@
 // Overview: machine health at a glance, what needs attention, and every server as a live card. With several
 // machines it shows all of them (grouped, each with its own health card) or just one (?machine=id).
 
-import { h, icon, clear, append, gameLabel, gameTile, gameBanner, fmtMb, copyText, debounce, timeAgo } from "../dom.js";
+import { h, icon, clear, append, redraw, gameLabel, gameTile, gameBanner, fmtMb, copyText, debounce, timeAgo } from "../dom.js";
 import { store, key } from "../store.js";
 import { get, srv } from "../api.js";
 import { setCrumbs, openJobs } from "../shell.js";
@@ -161,7 +161,8 @@ export default async function overview(host, { scope, query }) {
                 m ? `used of ${m.diskTotalGb} GB` : "Not available", m && m.diskPercent >= 90 ? "rose" : "violet", m ? m.diskPercent : 0));
     }
 
-    function paintMachines() {
+    const paintMachines = () => redraw(machineStrip, drawMachines);
+    function drawMachines() {
         clear(machineStrip);
         machineStrip.hidden = !store.multiMachine;
         if (machineStrip.hidden) return;
@@ -172,7 +173,7 @@ export default async function overview(host, { scope, query }) {
             const running = servers.filter(isRunning).length;
             const hist = historyFor(m.id);
             const active = focus === m.id;
-            machineStrip.append(h("button", { class: ["machine-card", !on && "offline", active && "active"], "aria-pressed": String(active),
+            machineStrip.append(h("button", { class: ["machine-card", !on && "offline", active && "active"], dataset: { key: m.id }, "aria-pressed": String(active),
                 title: active ? "Show every machine" : `Show only ${m.name}`, onclick: () => setFocus(active ? null : m.id) },
                 h("div", { class: "machine-card-head" },
                     h("span", { class: "machine-icon" }, icon("machine")),
@@ -197,7 +198,8 @@ export default async function overview(host, { scope, query }) {
         repaintAll();
     }
 
-    function paintAttention() {
+    const paintAttention = () => redraw(attention, drawAttention);
+    function drawAttention() {
         const items = [];
         for (const m of store.machines.values()) {
             if (m.online !== false || (focus && focus !== m.id)) continue;
@@ -239,7 +241,7 @@ export default async function overview(host, { scope, query }) {
         attention.hidden = items.length === 0;
         if (!items.length) return;
         attention.append(h("div", { class: "attention-head" }, icon("warn"), h("h2", { text: "Needs attention" }), h("span", { class: "count-badge", text: items.length })));
-        attention.append(h("div", { class: "attention-list" }, ...items.map(i => h("div", { class: ["attention-item", i.tone] },
+        attention.append(h("div", { class: "attention-list" }, ...items.map(i => h("div", { class: ["attention-item", i.tone], dataset: { key: i.title } },
             h("span", { class: "attention-icon" }, icon(i.icon)),
             h("div", { class: "grow" }, h("b", { text: i.title }), h("div", { class: "small muted", text: i.text })),
             i.action ? h("button", { class: "btn sm", onclick: i.action[1] }, i.action[0]) : null))));
@@ -328,6 +330,10 @@ export default async function overview(host, { scope, query }) {
         paintFilterRow();
         const c = counts();
         for (const k of Object.keys(c)) filter.setCount(k, c[k]);
+        redraw(grid, drawServers);
+        paintBulk();
+    }
+    function drawServers() {
         grid.className = "server-grid " + prefs.view;
         const list = visibleServers();
         clear(grid);
@@ -335,7 +341,7 @@ export default async function overview(host, { scope, query }) {
             grid.append(empty("servers", focus ? `No servers on ${store.machineName(focus)} yet` : "No servers yet", "Install your first game server — pick a game, give it a name, and WindowsGSM downloads it and picks free ports for you.",
                 canInstall(focus) ? h("a", { class: "btn primary", href: "/install" + (focus ? "?machine=" + encodeURIComponent(focus) : "") }, icon("plus"), "Install a server") : null));
         } else if (list.length === 0) {
-            grid.append(empty("search", "No matching servers", "Try a different search or filter.", h("button", { class: "btn", onclick: () => { searchBox.value = ""; search = ""; filter.set("all"); prefs.filter = "all"; paintServers(); } }, "Clear filters")));
+            grid.append(empty("search", "No matching servers", "Try a different search or filter.", h("button", { class: "btn", onclick: () => { searchBox.value = ""; search = ""; tag = null; filter.set("all"); prefs.filter = "all"; paintServers(); } }, "Clear filters")));
         } else {
             let group = null;
             for (const s of list) {
@@ -352,7 +358,16 @@ export default async function overview(host, { scope, query }) {
                 grid.append(prefs.view === "list" ? serverRow(s) : serverCard(s));
             }
         }
-        paintBulk();
+    }
+
+    /** New readings: only the numbers on each card change, so its buttons stay put. */
+    function paintStats() {
+        for (const el of grid.querySelectorAll("[data-key]")) {
+            const s = store.servers.get(el.dataset.key);
+            if (!s || !isRunning(s)) continue;
+            el.querySelector(".server-card-stats")?.replaceWith(cardStats(s));
+            el.querySelectorAll(".row-stat").forEach((stat, i) => { stat.textContent = rowStats(s)[i]; });
+        }
     }
 
     /** Start / stop / restart / update / back up many servers at once (only where it applies and is allowed). */
@@ -389,6 +404,7 @@ export default async function overview(host, { scope, query }) {
 
     function toggleSelect(id, on) {
         if (on) selected.add(id); else selected.delete(id);
+        grid.querySelector(`[data-key="${CSS.escape(id)}"]`)?.classList.toggle("selected", on);
         paintBulk();
     }
 
@@ -405,17 +421,29 @@ export default async function overview(host, { scope, query }) {
             h("button", { class: "btn ghost sm", onclick: () => { selected.clear(); paintServers(); } }, "Clear"));
     }
 
+    function cardStats(s) {
+        const history = store.historyOf(key(s.machine, s.id));
+        return h("div", { class: "server-card-stats" },
+            h("div", { class: "stat-players" },
+                h("span", { class: "upper", text: "Players" }),
+                h("b", { class: "num", text: s.players != null ? `${s.players}${s.maxPlayers ? " / " + s.maxPlayers : ""}` : "—" })),
+            h("div", { class: "stat-spark" }, h("span", { class: "upper", text: `CPU ${s.cpuPercent != null ? Math.round(s.cpuPercent) + "%" : "—"}` }), sparkline(history.map(p => p.cpu), "cpu", 100)),
+            h("div", { class: "stat-spark" }, h("span", { class: "upper", text: `RAM ${fmtMb(s.memoryMb)}` }), sparkline(history.map(p => p.ram), "ram")));
+    }
+
+    const rowStats = s => [
+        isRunning(s) && s.players != null ? `${s.players}${s.maxPlayers ? "/" + s.maxPlayers : ""} players` : "",
+        isRunning(s) && s.cpuPercent != null ? `${Math.round(s.cpuPercent)}% · ${fmtMb(s.memoryMb)}` : ""];
+
     function serverCard(s) {
         const { cls } = statusOf(s);
         const k = key(s.machine, s.id);
-        const history = store.historyOf(k);
         const box = h("input", { type: "checkbox", class: "select-box", "aria-label": `Select ${s.name}`, checked: selected.has(k) });
         box.addEventListener("click", e => e.stopPropagation());
         box.addEventListener("change", () => toggleSelect(k, box.checked));
-        const running = isRunning(s);
         const address = [s.ip, s.port].filter(Boolean).join(":");
 
-        const card = h("article", { class: ["server-card", cls, selected.has(k) && "selected", !store.isOnline(s.machine) && "stale"], tabindex: "0", "aria-label": `${s.name}, ${statusOf(s).label}` },
+        const card = h("article", { class: ["server-card", cls, selected.has(k) && "selected", !store.isOnline(s.machine) && "stale"], dataset: { key: k }, tabindex: "0", "aria-label": `${s.name}, ${statusOf(s).label}` },
             gameBanner(s.bannerUrl, "server-card-banner"),
             h("div", { class: "server-card-glow" }),
             h("header", { class: "server-card-head" },
@@ -428,13 +456,7 @@ export default async function overview(host, { scope, query }) {
             h("div", { class: "row between" },
                 h("span", { class: "row" }, statusPill(s), s.updateAvailable ? h("span", { class: "tag accent", title: "A game update is waiting" }, icon("update"), "Update") : null),
                 address ? h("button", { class: "address", title: "Copy address", onclick: async e => { e.stopPropagation(); if (await copyText(address)) toast("Address copied", { type: "good", text: address, timeout: 2500 }); } }, icon("copy"), address) : null),
-            running ? h("div", { class: "server-card-stats" },
-                h("div", { class: "stat-players" },
-                    h("span", { class: "upper", text: "Players" }),
-                    h("b", { class: "num", text: s.players != null ? `${s.players}${s.maxPlayers ? " / " + s.maxPlayers : ""}` : "—" })),
-                h("div", { class: "stat-spark" }, h("span", { class: "upper", text: `CPU ${s.cpuPercent != null ? Math.round(s.cpuPercent) + "%" : "—"}` }), sparkline(history.map(p => p.cpu), "cpu", 100)),
-                h("div", { class: "stat-spark" }, h("span", { class: "upper", text: `RAM ${fmtMb(s.memoryMb)}` }), sparkline(history.map(p => p.ram), "ram")))
-                : h("div", { class: "server-card-idle small faint", text: s.busyWith ? s.busyWith + "…" : isStopped(s) ? (s.autoStart ? "Starts automatically with the agent" : "Ready to start") : statusOf(s).label + "…" }),
+            isRunning(s) ? cardStats(s) : h("div", { class: "server-card-idle small faint", text: s.busyWith ? s.busyWith + "…" : isStopped(s) ? (s.autoStart ? "Starts automatically with the agent" : "Ready to start") : statusOf(s).label + "…" }),
             h("footer", { class: "server-card-actions" }, ...quickActions(s)));
 
         card.addEventListener("click", e => { if (!e.target.closest("button, a, input")) navigate(serverPath(s.machine, s.id)); });
@@ -447,13 +469,12 @@ export default async function overview(host, { scope, query }) {
         const k = key(s.machine, s.id);
         const box = h("input", { type: "checkbox", class: "select-box", "aria-label": `Select ${s.name}`, checked: selected.has(k) });
         box.addEventListener("change", () => toggleSelect(k, box.checked));
-        const row = h("div", { class: ["server-row", cls, !store.isOnline(s.machine) && "stale"] },
+        const row = h("div", { class: ["server-row", cls, selected.has(k) && "selected", !store.isOnline(s.machine) && "stale"], dataset: { key: k } },
             box,
             gameTile(s.game, s.iconUrl, "sm", s.artUrl),
             h("a", { class: "grow truncate server-row-name", href: serverPath(s.machine, s.id) }, h("b", { text: s.name }), h("span", { class: "small faint", text: ` #${s.id} · ${gameLabel(s.game)}` })),
             statusPill(s),
-            h("span", { class: "num small muted row-stat", text: isRunning(s) && s.players != null ? `${s.players}${s.maxPlayers ? "/" + s.maxPlayers : ""} players` : "" }),
-            h("span", { class: "num small muted row-stat", text: isRunning(s) && s.cpuPercent != null ? `${Math.round(s.cpuPercent)}% · ${fmtMb(s.memoryMb)}` : "" }),
+            ...rowStats(s).map(text => h("span", { class: "num small muted row-stat", text })),
             h("div", { class: "row" }, ...quickActions(s, true)));
         return row;
     }
@@ -494,15 +515,19 @@ export default async function overview(host, { scope, query }) {
     function repaintAll() { paintHead(); paintKpis(); paintMachines(); paintAttention(); paintServers(); }
     const repaint = debounce(repaintAll, 60);
     scope.add(store.on("servers", repaint));
-    scope.add(store.on("machines", repaint));
+    // The machine list is asked for every 5 s below, which paints its readings: the rest only changes with the machines themselves.
+    const fleetNow = () => JSON.stringify([...store.machines.values()].map(m => [m.id, m.name, m.online]));
+    let fleetShown = fleetNow();
+    scope.add(store.on("machines", () => { if (fleetNow() !== fleetShown) { fleetShown = fleetNow(); repaint(); } }));
     scope.add(store.on("jobs", debounce(paintAttention, 200)));
     scope.add(store.on("prompts", paintAttention));
-    // Metrics arrive every few seconds per server: repaint cards, but not more than ~once a second.
+    // Metrics arrive every few seconds per server: at most once a second. Sorted by them, the cards can trade places —
+    // but not while one of them has the focus.
     let metricsPending = false;
     scope.add(store.on("metrics", () => {
         if (metricsPending) return;
         metricsPending = true;
-        setTimeout(() => { metricsPending = false; if (scope.alive && !grid.contains(document.activeElement)) { paintKpis(); paintServers(); } }, 1000);
+        setTimeout(() => { metricsPending = false; if (!scope.alive) return; paintKpis(); if (["players", "cpu"].includes(prefs.sort) && !grid.contains(document.activeElement)) paintServers(); else paintStats(); }, 1000);
     }));
     scope.every(5000, async () => {
         const machines = await store.refreshMachines();
@@ -516,8 +541,9 @@ export default async function overview(host, { scope, query }) {
         if (focus && !machines.has(focus)) { setFocus(null); return; }
         paintHead();
         paintKpis();
-        paintMachines();
-        paintAttention();
+        // Not under the keyboard's focus: a screen reader would read the control out again every time.
+        if (!machineStrip.querySelector(":focus-visible")) paintMachines();
+        if (!attention.querySelector(":focus-visible")) paintAttention();
     });
 
     repaintAll();
@@ -526,7 +552,7 @@ export default async function overview(host, { scope, query }) {
     const running = [...store.servers.values()].filter(s => isRunning(s) && store.isOnline(s.machine) && store.historyOf(key(s.machine, s.id)).length < 2);
     if (running.length) {
         await Promise.all(running.map(s => get(srv(s.machine, s.id, "/metrics")).then(m => store.seedHistory(key(s.machine, s.id), m)).catch(() => { })));
-        if (scope.alive) paintServers();
+        if (scope.alive) paintStats();
     }
 }
 

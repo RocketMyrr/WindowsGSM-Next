@@ -5,10 +5,9 @@
     padding: 22px; margin-bottom: 14px; border-radius: var(--r-xl);
     border: 1px solid var(--line-soft); background: var(--surface); overflow: hidden; box-shadow: var(--shadow-1);
 }
-.server-hero-bg { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(600px 200px at 0% 0%, var(--violet-soft), transparent 70%), radial-gradient(500px 220px at 100% 0%, var(--accent-soft), transparent 70%); opacity: 0.9; }
 .server-hero > * { position: relative; }
 .server-hero h1 { font-size: 26px; }
-.server-hero-main { display: flex; flex-direction: column; gap: 8px; min-width: 240px; }
+.server-hero-main { display: flex; flex-direction: column; gap: 8px; flex-basis: 220px; min-width: 0; } /* a long name is shortened, not moved under the tile */
 .server-hero-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; color: var(--text-2); font-size: var(--fs-sm); }
 .server-hero-meta > span { display: inline-flex; align-items: center; gap: 5px; }
 .server-hero-meta .ico { width: 14px; height: 14px; }

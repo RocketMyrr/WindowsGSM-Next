@@ -266,6 +266,4 @@ export default async function settingsTab(host, { id, machine, key, server, scop
         clear(host);
         await again(host, { id, machine, key, server, scope });
     }
-
-    scope.add(() => setLeaveGuard(null));
 }

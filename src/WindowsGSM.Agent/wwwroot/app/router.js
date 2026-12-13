@@ -2,10 +2,12 @@
 // render gets a Scope; everything registered on it (store listeners, live topics, timers) is torn down
 // when you navigate away, so pages never leak pollers or handlers.
 
+import { dialogs, confirm } from "./ui.js";
+
 export class Scope {
     constructor() { this.alive = true; this._cleanups = []; }
-    /** Registers an unsubscribe/cleanup function. Returns it for convenience. */
-    add(fn) { if (typeof fn === "function") this._cleanups.push(fn); return fn; }
+    /** Registers an unsubscribe/cleanup function (run at once when the page is already gone). Returns it for convenience. */
+    add(fn) { if (typeof fn === "function") { if (this.alive) this._cleanups.push(fn); else fn(); } return fn; }
     /** Runs fn now and then every ms while the tab is visible. */
     every(ms, fn, { now = true } = {}) {
         let timer = null;
@@ -26,7 +28,7 @@ export class Scope {
 const routes = [];
 let current = null;        // { route, params, scope }
 let guard = null;          // () => Promise<boolean> — asked before leaving (unsaved changes)
-let renderHook = null;     // (route, params, scope) => void
+let shown = null;          // { path, url } of the page on screen (after Back, the address bar is ahead of it)
 
 /** route("/machines/:m/servers/:id/:tab?", handler, { title }) */
 export function route(pattern, handler, meta = {}) {
@@ -39,24 +41,43 @@ export function route(pattern, handler, meta = {}) {
     routes.push({ pattern, regex, keys, handler, meta });
 }
 
-export function onRender(fn) { renderHook = fn; }
-
 /** While set, navigating away asks fn() first (return true to leave). */
 export function setLeaveGuard(fn) { guard = fn; }
 export function hasLeaveGuard() { return guard != null; }
 
+/**
+ * For a page with one Save button: asks before leaving while state() (a string) isn't what was last saved.
+ * Looks again after anything typed or clicked in host; check() is for changes made elsewhere (a dialog), and saved() goes after saving.
+ */
+export function guardUnsaved(host, state, message) {
+    let kept = state();
+    const check = () => {
+        if (!host.isConnected) return; // saved after leaving: the guard is another page's now
+        setLeaveGuard(state() === kept ? null : () => confirm({ title: "Discard unsaved settings?", message, confirmLabel: "Discard", danger: true }));
+    };
+    for (const type of ["input", "change", "click"]) host.addEventListener(type, check);
+    return { check, saved: () => { kept = state(); check(); } };
+}
+
 export function currentPath() { return location.pathname + location.search; }
+
+/** Asks about unsaved changes, when there are any. True: the page can go. */
+export async function mayLeave() {
+    if (guard && !(await guard())) return false;
+    guard = null;
+    return true;
+}
 
 export async function navigate(path, { replace = false } = {}) {
     if (path === currentPath() && current) return;
-    if (guard && !(await guard())) return;
-    guard = null;
+    if (!(await mayLeave())) return;
+    if (!replace) history.replaceState({ y: window.scrollY }, ""); // where Back returns to
     history[replace ? "replaceState" : "pushState"]({}, "", path);
     await render();
 }
 
-/** Re-renders the current route (after sign-in, for example). */
-export async function render() {
+/** Renders the address bar's page (again: after sign-in, for example), at the top or scrolled to y. */
+export async function render(y = 0) {
     const path = location.pathname;
     let match = null;
     for (const r of routes) {
@@ -71,19 +92,22 @@ export async function render() {
     if (!match) match = { route: routes.find(r => r.pattern === "*"), params: {} };
 
     if (current) current.scope.dispose();
+    if (shown && shown.path !== currentPath()) for (const close of [...dialogs].reverse()) close(); // they were about the page before
+    shown = { path: currentPath(), url: location.href };
+    guard = null;
     const scope = new Scope();
     current = { ...match, scope };
     const query = new URLSearchParams(location.search);
-    if (renderHook) renderHook(match.route, match.params, scope);
-    await match.route.handler({ params: match.params, query, scope });
     window.scrollTo({ top: 0 });
+    await match.route.handler({ params: match.params, query, scope });
+    if (y && scope.alive && window.scrollY === 0) window.scrollTo({ top: y });
 }
 
 export function start() {
-    window.addEventListener("popstate", async () => {
-        if (guard && !(await guard())) { history.pushState({}, "", current ? location.href : "/"); return; }
-        guard = null;
-        render();
+    window.addEventListener("popstate", async e => {
+        if (currentPath() === shown?.path) return; // only the "#topic" changed: the browser scrolls to it
+        if (!(await mayLeave())) { history.pushState({}, "", shown.url); return; }
+        render(e.state?.y);
     });
     // Same-origin links navigate in-app (ctrl/cmd-click and external links behave normally).
     document.addEventListener("click", e => {

@@ -47,8 +47,12 @@ export default async function plugins(host, { query, scope }) {
 
     async function loadInstalled() {
         clear(installedBody).append(loading());
-        try { installed = await get(base()); }
-        catch (e) { clear(installedBody).append(empty("warn", "Couldn't load plugins", e.message)); return; }
+        const asked = machine;
+        let list;
+        try { list = await get(base()); }
+        catch (e) { if (asked === machine) clear(installedBody).append(empty("warn", "Couldn't load plugins", e.message)); return; }
+        if (asked !== machine) return; // another machine was picked meanwhile
+        installed = list;
         clear(installedBody);
         if (!installed.length) { installedBody.append(h("div", { class: "empty compact" }, icon("puzzle"), h("p", { text: "No plugins yet. Find one below." }))); return; }
         for (const p of installed) installedBody.append(installedRow(p));
@@ -173,12 +177,15 @@ export default async function plugins(host, { query, scope }) {
 
     let catalog = [];
     async function loadCatalog() {
-        const q = search.value.trim();
+        const q = search.value.trim(), asked = machine;
+        const stale = () => q !== search.value.trim() || asked !== machine;
         status.textContent = q ? `Searching GitHub for “${q}”…` : "Loading popular plugins from GitHub…";
         clear(results);
-        try { catalog = await get(`${base()}/catalog?q=${encodeURIComponent(q)}`); }
-        catch (e) { status.textContent = e.message; return; }
-        if (q !== search.value.trim()) return;
+        let found;
+        try { found = await get(`${base()}/catalog?q=${encodeURIComponent(q)}`); }
+        catch (e) { if (!stale()) status.textContent = e.message; return; }
+        if (stale()) return;
+        catalog = found;
         status.textContent = catalog.length ? (q ? `${catalog.length} found` : "Most starred on GitHub") : `Nothing found for “${q}”.`;
         paintResults();
     }

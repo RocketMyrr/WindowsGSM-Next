@@ -1,6 +1,6 @@
 // One server: a live header (status, address, players, actions, the job in progress) and tabs.
 
-import { h, icon, clear, append, gameLabel, gameTile, gameBanner, copyText, fmtDuration } from "../dom.js";
+import { h, icon, clear, append, redraw, gameLabel, gameTile, gameBanner, copyText, fmtDuration } from "../dom.js";
 import { tip } from "../tips.js";
 import { moveFilesDialog } from "../places.js";
 import { store, key as keyOf } from "../store.js";
@@ -41,9 +41,10 @@ export default async function serverPage(host, { params, scope }) {
         try { await store.refreshServer(machine, id); } catch { /* handled below */ }
         server = store.server(machine, id);
     }
+    if (!scope.alive) return;
     if (!server) {
         setCrumbs(...crumbs("Server not found"));
-        host.append(empty("servers", "Server not found", "It may have been deleted, or you don't have access to it.", h("a", { class: "btn primary", href: "/" }, "Back to overview")));
+        host.append(empty("servers", h("h1", { text: "Server not found" }), "It may have been deleted, or you don't have access to it.", h("a", { class: "btn primary", href: "/" }, "Back to overview")));
         return;
     }
 
@@ -58,13 +59,15 @@ export default async function serverPage(host, { params, scope }) {
             steam = !!g?.isSteam;
             ark = ["2430930", "376030"].includes(g?.appId) || /Ascended/i.test(server.game);
         } catch { /* show it */ }
+        if (!scope.alive) return;
     }
     const visibleTabs = TABS.filter(t => can(server, t.cap) && (store.isOnline(machine) || t.id === "overview") && (!t.steamOnly || steam) && (!t.gameOnly || server.game === t.gameOnly) && (!t.arkOnly || ark));
     let active = visibleTabs.some(t => t.id === params.tab) ? params.tab : "overview";
 
     // ── Header ──
     const hero = h("section", { class: "server-hero" });
-    const jobStrip = h("div", { class: "job-strip", hidden: true });
+    const jobTitle = h("b"), jobStage = h("span", { class: "muted small grow truncate" }), jobPercent = h("span", { class: "num small" }), jobBar = progressBar(null);
+    const jobStrip = h("div", { class: "job-strip", hidden: true }, h("div", { class: "row" }, h("span", { class: "spinner" }), jobTitle, jobStage, jobPercent), jobBar);
     const tabBar = tabs(visibleTabs, active, tid => {
         if (tid === active) return;
         navigate(serverPath(machine, id, tid === "overview" ? "" : tid));
@@ -83,7 +86,8 @@ export default async function serverPage(host, { params, scope }) {
     scope.listen(window, "resize", edges);
     requestAnimationFrame(() => { tabBar.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" }); edges(); });
 
-    function paintHero() {
+    const paintHero = () => redraw(hero, drawHero);
+    function drawHero() {
         const s = store.server(machine, id);
         if (!s) return;
         server = s;
@@ -94,7 +98,6 @@ export default async function serverPage(host, { params, scope }) {
         const uptime = isRunning(s) && s.startedAt ? fmtDuration((Date.now() - Date.parse(s.startedAt)) / 1000) : null;
         append(clear(hero), [
             gameBanner(s.bannerUrl, "server-hero-banner"),
-            h("div", { class: "server-hero-bg" }),
             gameTile(s.game, s.iconUrl, "lg", s.artUrl),
             h("div", { class: "server-hero-main grow" },
                 h("div", { class: "row wrap" }, h("h1", { class: "truncate", text: s.name }), statusPill(s)),
@@ -146,10 +149,10 @@ export default async function serverPage(host, { params, scope }) {
         const job = [...store.jobs.values()].filter(j => j.machine === machine && j.serverId === id && j.status === "Running").sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))[0];
         jobStrip.hidden = !job;
         if (!job) return;
-        clear(jobStrip).append(
-            h("div", { class: "row" }, h("span", { class: "spinner" }), h("b", { text: job.title }), h("span", { class: "muted small grow truncate", text: job.stage || "" }),
-                h("span", { class: "num small", text: job.percent != null ? job.percent + "%" : "" })),
-            progressBar(job.percent));
+        jobTitle.textContent = job.title;
+        jobStage.textContent = job.stage || "";
+        jobPercent.textContent = job.percent != null ? job.percent + "%" : "";
+        setProgress(jobBar, job.percent);
     }
 
     scope.add(store.on("server:" + key, s => { if (!s) { toast("This server was deleted", { type: "warn" }); navigate("/"); return; } paintHero(); }));

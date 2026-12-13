@@ -61,7 +61,7 @@ export default async function workshopTab(host, { id, machine, key, server, scop
                         h("a", { href: `https://steamcommunity.com/sharedfiles/filedetails/?id=${encodeURIComponent(i.id)}`, target: "_blank", rel: "noopener", text: i.id }),
                         ` · ${fmtBytes(i.size)} · updated `, h("span", { title: fmtDateTime(i.updated * 1000), text: timeAgo(i.updated * 1000) }),
                         i.folder ? ` · ${i.folder}` : "")),
-                h("button", { class: "btn ghost sm icon-only", "aria-label": `Remove ${i.title}`, title: "Remove", onclick: () => remove(i) }, icon("trash"))));
+                h("button", { class: "btn ghost sm icon-only", "aria-label": `Remove ${i.title || i.id}`, title: "Remove", onclick: () => remove(i) }, icon("trash"))));
         }
     }
 
@@ -109,7 +109,7 @@ export default async function workshopTab(host, { id, machine, key, server, scop
     }
 
     async function remove(i) {
-        if (!(await confirm({ title: `Remove ${i.title}?`, message: i.folder ? "Its files are deleted from the server, and it's taken out of the game's mod list." : "It's taken off the list.", confirmLabel: "Remove", danger: true, iconName: "trash" }))) return;
+        if (!(await confirm({ title: `Remove ${i.title || i.id}?`, message: i.folder ? "Its files are deleted from the server, and it's taken out of the game's mod list." : "It's taken off the list.", confirmLabel: "Remove", danger: true, iconName: "trash" }))) return;
         try { await del(srv(machine, id, `/workshop/items/${encodeURIComponent(i.id)}`)); await load(); }
         catch (e) { toastError(e, "Couldn't remove it"); }
     }
