@@ -32,10 +32,9 @@
 .attention-head .ico { color: var(--amber-text); }
 .attention-head h2 { font-size: var(--fs-md); }
 .attention-head .count-badge { background: var(--amber); color: #1b1304; }
-.attention-list { display: flex; flex-direction: column; }
-.attention-item { --tone: var(--amber); --tone-soft: var(--amber-soft); display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line-soft); }
-.attention-item:last-child { border-bottom: 0; }
-.attention-item.rose { --tone: var(--rose); --tone-soft: var(--rose-soft); }
+.attention-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr)); margin: 0 -1px -1px 0; }
+.attention-item { --tone: var(--amber-text); --tone-soft: var(--amber-soft); display: flex; align-items: center; gap: 12px; padding: 11px 16px; border: solid var(--line-soft); border-width: 0 1px 1px 0; }
+.attention-item.rose { --tone: var(--rose-text); --tone-soft: var(--rose-soft); }
 .attention-item.violet { --tone: var(--violet-text); --tone-soft: var(--violet-soft); }
 .attention-icon { width: 32px; height: 32px; flex: none; border-radius: var(--r-sm); display: grid; place-items: center; background: var(--tone-soft); color: var(--tone); }
 .attention-icon .ico { width: 16px; height: 16px; }
@@ -72,11 +71,23 @@
 .address { display: inline-flex; align-items: center; gap: 6px; max-width: 60%; height: 26px; padding: 0 8px; border: 1px solid var(--line-soft); border-radius: var(--r-xs); background: var(--raised); color: var(--text-2); font-family: var(--font-mono); font-size: 11.5px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .address .ico { width: 13px; height: 13px; flex: none; }
 .address:hover { color: var(--text); border-color: var(--line); }
-.server-card-stats { display: grid; grid-template-columns: 0.8fr 1fr 1fr; gap: 12px; align-items: end; min-height: 52px; }
-.stat-players b { display: block; font-family: var(--font-display); font-size: 20px; font-weight: 750; margin-top: 2px; }
+.server-card-stats { display: grid; grid-template-columns: 0.8fr 1fr 1fr; gap: 12px; align-items: start; min-height: 52px; }
+.stat-players b { display: block; font-family: var(--font-display); font-size: 20px; font-weight: 750; margin-top: 2px; white-space: nowrap; }
 .stat-spark { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .stat-spark .upper { font-size: 10.5px; white-space: nowrap; }
+.stat-spark .spark { height: 30px; }
+.pop-bar { position: relative; display: block; height: 4px; margin-top: 7px; border-radius: var(--r-pill); background: var(--hover); }
+.pop-bar i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--green); }
+.pop-bar.full i { background: var(--amber); }
+.pop-bar u { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text-3); }
 .server-card-idle { min-height: 52px; display: flex; align-items: center; padding: 0 2px; }
+.server-card-idle.progress-idle { flex-direction: column; align-items: stretch; justify-content: center; gap: 7px; }
+.server-card-idle.progress-idle .row { justify-content: space-between; }
+.server-card-idle.alert { gap: 8px; color: var(--rose-text); }
+.server-card-idle.alert .ico { width: 15px; height: 15px; flex: none; }
+.card-uptime { font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.server-card.st-bad .server-card-glow { opacity: 0.55; background: radial-gradient(circle, var(--rose-soft), transparent 65%); }
+@media (max-width: 600px) { .stat-players b { font-size: 18px; } }
 .server-card-actions { display: flex; align-items: center; gap: 6px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line-soft); }
 
 .server-row { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line-soft); }
@@ -88,39 +99,43 @@
 .server-row .row-stat { width: 130px; text-align: right; }
 .server-row .select-box { opacity: 1; }
 
-/* Several machines: three totals, then one card per machine (click to show just that machine). */
+/* Several machines: three totals; each machine's health sits in the heading above its servers. */
 .kpis.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.machine-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; margin-bottom: 20px; }
-.machine-strip[hidden] { display: none; }
-.machine-card { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; text-align: left; font: inherit; color: inherit; cursor: pointer;
-    border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line-soft); box-shadow: var(--shadow-1); }
-.machine-card:hover { border-color: var(--line); background: var(--raised); }
-.machine-card:focus-visible { outline: none; box-shadow: var(--glow-accent); border-color: var(--accent-line); }
-.machine-card.active { border-color: var(--accent-line); box-shadow: 0 0 0 1px var(--accent-line), var(--shadow-1); }
-.machine-card.offline { border-style: dashed; }
-.machine-card.offline .machine-icon { background: var(--rose-soft); color: var(--rose-text); }
-.machine-card-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.machine-card-head b { display: block; font-size: var(--fs); }
-.machine-card-head .tiny { display: flex; align-items: center; gap: 4px; }
-.machine-card .machine-icon { width: 32px; height: 32px; flex: none; border-radius: var(--r-sm); display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-text); }
-.machine-card .machine-icon .ico { width: 16px; height: 16px; }
-.machine-card-spark { width: 84px; height: 28px; flex: none; }
-.machine-card-spark .spark { width: 100%; height: 100%; }
-.machine-card-meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.machine-card-off { line-height: 1.45; }
 
 /* A heading above each machine's servers when several are shown. */
-.machine-group { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--text-2); font-size: var(--fs-sm); }
+.machine-group { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-top: 22px; padding: 2px 2px 0; color: var(--text-2); font-size: var(--fs-sm); }
 .machine-group:first-child { margin-top: 0; }
-.machine-group .ico { width: 15px; height: 15px; color: var(--text-3); }
+.machine-group > .ico { width: 17px; height: 17px; color: var(--accent-text); }
+.machine-group.off > .ico { color: var(--rose-text); }
+.machine-group-name { padding: 0; border: 0; background: none; font-family: var(--font-display); font-size: var(--fs-md); font-weight: 700; color: var(--text); cursor: pointer; }
+.machine-group-name:hover { color: var(--accent-text); }
+.machine-group-name:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; border-radius: var(--r-xs); }
 .machine-group .rule { flex: 1; height: 1px; background: var(--line-soft); }
+.machine-group .meters { display: flex; align-items: center; gap: 16px; }
+.mm { display: flex; align-items: center; gap: 7px; font-size: var(--fs-xs); color: var(--text-3); }
+.mm-bar { position: relative; width: 56px; height: 5px; border-radius: var(--r-pill); background: var(--hover); overflow: hidden; }
+.mm-bar i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--accent); }
+.mm.ram i { background: var(--violet); }
+.mm.disk i { background: var(--cyan); }
+.mm.crit i { background: var(--rose); }
+.mm b { min-width: 3.2ch; text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
+.mm.crit b { color: var(--rose-text); }
+@media (max-width: 760px) {
+    .machine-group .rule { display: none; }
+    .machine-group > .faint { order: 4; width: 100%; margin-top: -4px; }
+    .machine-group .meters { order: 5; width: 100%; gap: 12px; }
+    .machine-group .meters .mm { flex: 1; }
+    .machine-group .meters .mm-bar { flex: 1; width: auto; }
+    .machine-group > .btn { margin-left: auto; }
+}
 .server-grid.list .machine-group { margin: 0; padding: 10px 14px; background: var(--raised); border-bottom: 1px solid var(--line-soft); }
 .server-grid.list .machine-group .rule { display: none; }
 
 /* Servers on an offline machine: their last known state, dimmed. */
 /* A machine that's offline: its servers show what was last known. Greyed picture and a dashed edge — the text keeps
    full contrast so it stays readable. */
-.server-card.stale { border-style: dashed; }
+.server-card.stale { border-style: dashed; box-shadow: none; background: transparent; }
+.server-card.stale .server-card-glow { opacity: 0; }
 .server-card.stale .game-tile, .server-row.stale .game-tile { opacity: 0.5; filter: grayscale(1); }
 
 @media (max-width: 1280px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

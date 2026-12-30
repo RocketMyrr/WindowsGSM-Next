@@ -1,12 +1,12 @@
-// Overview: machine health at a glance, what needs attention, and every server as a live card. With several
-// machines it shows all of them (grouped, each with its own health card) or just one (?machine=id).
+// Overview: what needs attention first, then the totals, then every server as a live card. With several machines
+// it shows all of them (grouped under a heading that carries each machine's health) or just one (?machine=id).
 
-import { h, icon, clear, append, redraw, gameLabel, gameTile, gameBanner, fmtMb, copyText, debounce, timeAgo } from "../dom.js";
+import { h, icon, clear, append, redraw, gameLabel, gameTile, gameBanner, fmtMb, fmtDuration, copyText, debounce, timeAgo } from "../dom.js";
 import { store, key } from "../store.js";
 import { get, srv } from "../api.js";
 import { setCrumbs, openJobs } from "../shell.js";
 import { navigate, serverPath } from "../router.js";
-import { statusPill, statusOf, meter, sparkline, segmented, showMenu, toast, empty, isRunning, isStopped, isBusy, confirm } from "../ui.js";
+import { statusPill, statusOf, progressBar, sparkline, segmented, showMenu, toast, empty, isRunning, isStopped, isBusy, confirm } from "../ui.js";
 import { ACTIONS, runAction, runBulk, allTags, editTags } from "../actions.js";
 import { promptText } from "../ui.js";
 import { can, canInstall } from "../perms.js";
@@ -59,7 +59,6 @@ export default async function overview(host, { scope, query }) {
 
     // ── KPIs ──
     const kpis = h("div", { class: "kpis" });
-    const machineStrip = h("section", { class: "machine-strip", "aria-label": "Machines" });
 
     // ── Attention ──
     const attention = h("section", { class: "attention", "aria-label": "Needs attention" });
@@ -92,9 +91,8 @@ export default async function overview(host, { scope, query }) {
     append(host, [
         head,
         welcome,
-        kpis,
-        machineStrip,
         attention,
+        kpis,
         h("section", { class: "servers-section", "aria-label": "Servers" },
             h("div", { class: "toolbar" },
                 h("h2", { text: "Servers" }),
@@ -159,35 +157,6 @@ export default async function overview(host, { scope, query }) {
             kpiSpark("memory", "Memory", m ? `${Math.round(m.ramPercent)}%` : "—", m ? `of ${m.ramTotalGb} GB` : "Not available", hist.ram, "ram", 100),
             kpi("disk", "Disk", h("span", {}, h("b", { text: m ? `${Math.round(m.diskPercent)}%` : "—" })),
                 m ? `used of ${m.diskTotalGb} GB` : "Not available", m && m.diskPercent >= 90 ? "rose" : "violet", m ? m.diskPercent : 0));
-    }
-
-    const paintMachines = () => redraw(machineStrip, drawMachines);
-    function drawMachines() {
-        clear(machineStrip);
-        machineStrip.hidden = !store.multiMachine;
-        if (machineStrip.hidden) return;
-        for (const m of store.machines.values()) {
-            const on = m.online !== false;
-            const mm = on ? m.metrics : null;
-            const servers = [...store.servers.values()].filter(s => s.machine === m.id);
-            const running = servers.filter(isRunning).length;
-            const hist = historyFor(m.id);
-            const active = focus === m.id;
-            machineStrip.append(h("button", { class: ["machine-card", !on && "offline", active && "active"], dataset: { key: m.id }, "aria-pressed": String(active),
-                title: active ? "Show every machine" : `Show only ${m.name}`, onclick: () => setFocus(active ? null : m.id) },
-                h("div", { class: "machine-card-head" },
-                    h("span", { class: "machine-icon" }, icon("machine")),
-                    h("div", { class: "grow truncate" },
-                        h("b", { class: "truncate", text: m.name }),
-                        h("div", { class: "tiny muted truncate" }, h("span", { class: ["dot", on ? "st-running" : "st-bad"] }),
-                            on ? ` ${running} of ${servers.length} running${m.isLocal ? " · this machine" : ""}` : ` Offline${m.lastSeen ? " · seen " + timeAgo(m.lastSeen) : ""}`)),
-                    on && hist.cpu.length > 1 ? h("div", { class: "machine-card-spark" }, sparkline(hist.cpu, "cpu", 100)) : null),
-                mm ? h("div", { class: "machine-card-meters" },
-                    meter("CPU", mm.cpuPercent, `${Math.round(mm.cpuPercent)}%`, "cpu"),
-                    meter("Memory", mm.ramPercent, `${Math.round(mm.ramPercent)}%`, "ram"),
-                    meter("Disk", mm.diskPercent, `${Math.round(mm.diskPercent)}%`, "disk"))
-                    : h("div", { class: "small faint machine-card-off", text: on ? "No readings yet." : "Showing its last known servers. Actions come back when it reconnects." })));
-        }
     }
 
     function setFocus(machine) {
@@ -342,30 +311,45 @@ export default async function overview(host, { scope, query }) {
                 canInstall(focus) ? h("a", { class: "btn primary", href: "/install" + (focus ? "?machine=" + encodeURIComponent(focus) : "") }, icon("plus"), "Install a server") : null));
         } else if (list.length === 0) {
             grid.append(empty("search", "No matching servers", "Try a different search or filter.", h("button", { class: "btn", onclick: () => { searchBox.value = ""; search = ""; tag = null; filter.set("all"); prefs.filter = "all"; paintServers(); } }, "Clear filters")));
+        } else if (single()) {
+            grid.append(...list.map(s => prefs.view === "list" ? serverRow(s) : serverCard(s)));
         } else {
-            let group = null;
-            for (const s of list) {
-                // Several machines on screen: a heading wherever the machine changes.
-                if (!single() && s.machine !== group) {
-                    group = s.machine;
-                    const m = store.machineOf(group);
-                    grid.append(h("div", { class: "machine-group" }, icon("machine"), h("b", { text: m?.name || group }),
-                        m?.online === false ? h("span", { class: "tag rose", text: "Offline" }) : null,
-                        h("span", { class: "rule" }),
-                        m?.online === false ? null : h("button", { class: "btn ghost sm icon-only", title: `Actions for every server on ${m?.name || group}`, "aria-label": `Actions for every server on ${m?.name || group}`, "aria-haspopup": "menu",
-                            onclick: ev => { const mid = ev.currentTarget.dataset.machine; fleetMenu(ev.currentTarget, scoped().filter(x => x.machine === mid), `on ${store.machineName(mid)}`); }, dataset: { machine: group } }, icon("more"))));
-                }
-                grid.append(prefs.view === "list" ? serverRow(s) : serverCard(s));
+            // Several machines: every machine gets its heading (it carries that machine's health), its servers below.
+            for (const id of store.machines.keys()) {
+                grid.append(machineHeading(id), ...list.filter(s => s.machine === id).map(s => prefs.view === "list" ? serverRow(s) : serverCard(s)));
             }
         }
     }
 
-    /** New readings: only the numbers on each card change, so its buttons stay put. */
+    function machineHeading(id) {
+        const m = store.machineOf(id);
+        const name = m?.name || id;
+        const on = m?.online !== false;
+        const mm = on ? m?.metrics : null;
+        const servers = [...store.servers.values()].filter(s => s.machine === id);
+        const running = servers.filter(isRunning);
+        const players = running.reduce((n, s) => n + (s.players || 0), 0);
+        return h("div", { class: ["machine-group", !on && "off"], dataset: { machine: id } },
+            icon("machine"),
+            h("button", { type: "button", class: "machine-group-name", title: `Show only ${name}`, onclick: () => setFocus(id) }, name),
+            on ? h("span", { class: "faint", text: [m?.isLocal && "This machine", `${running.length} of ${servers.length} running`, running.length && `${players} player${players === 1 ? "" : "s"}`].filter(Boolean).join(" · ") })
+                : [h("span", { class: "tag rose", text: "Offline" }), m?.lastSeen ? h("span", { class: "faint", text: "seen " + timeAgo(m.lastSeen) }) : null],
+            h("span", { class: "rule" }),
+            mm ? h("span", { class: "meters" }, miniMeter("cpu", "CPU", mm.cpuPercent), miniMeter("ram", "RAM", mm.ramPercent), miniMeter("disk", "Disk", mm.diskPercent)) : null,
+            on ? h("button", { class: "btn ghost sm icon-only", title: `Actions for every server on ${name}`, "aria-label": `Actions for every server on ${name}`, "aria-haspopup": "menu",
+                onclick: ev => fleetMenu(ev.currentTarget, scoped().filter(x => x.machine === id), `on ${name}`) }, icon("more")) : null);
+    }
+
+    /** New readings or job progress: only the numbers on each card change, so its buttons stay put. */
     function paintStats() {
         for (const el of grid.querySelectorAll("[data-key]")) {
             const s = store.servers.get(el.dataset.key);
-            if (!s || !isRunning(s)) continue;
+            if (!s || !store.isOnline(s.machine)) continue;
+            if (isBusy(s)) { el.querySelector(".server-card-idle")?.replaceWith(cardIdle(s)); continue; }
+            if (!isRunning(s)) continue;
             el.querySelector(".server-card-stats")?.replaceWith(cardStats(s));
+            const up = el.querySelector(".card-uptime");
+            if (up) up.textContent = uptimeText(s);
             el.querySelectorAll(".row-stat").forEach((stat, i) => { stat.textContent = rowStats(s)[i]; });
         }
     }
@@ -426,7 +410,8 @@ export default async function overview(host, { scope, query }) {
         return h("div", { class: "server-card-stats" },
             h("div", { class: "stat-players" },
                 h("span", { class: "upper", text: "Players" }),
-                h("b", { class: "num", text: s.players != null ? `${s.players}${s.maxPlayers ? " / " + s.maxPlayers : ""}` : "—" })),
+                h("b", { class: "num", text: s.players != null ? `${s.players}${s.maxPlayers ? " / " + s.maxPlayers : ""}` : "—" }),
+                s.players != null && s.maxPlayers ? playersBar(s.players, s.maxPlayers, Math.max(s.players, ...history.map(p => p.players || 0))) : null),
             h("div", { class: "stat-spark" }, h("span", { class: "upper", text: `CPU ${s.cpuPercent != null ? Math.round(s.cpuPercent) + "%" : "—"}` }), sparkline(history.map(p => p.cpu), "cpu", 100)),
             h("div", { class: "stat-spark" }, h("span", { class: "upper", text: `RAM ${fmtMb(s.memoryMb)}` }), sparkline(history.map(p => p.ram), "ram")));
     }
@@ -456,13 +441,34 @@ export default async function overview(host, { scope, query }) {
             h("div", { class: "row between" },
                 h("span", { class: "row" }, statusPill(s), s.updateAvailable ? h("span", { class: "tag accent", title: "A game update is waiting" }, icon("update"), "Update") : null),
                 address ? h("button", { class: "address", title: "Copy address", onclick: async e => { e.stopPropagation(); if (await copyText(address)) toast("Address copied", { type: "good", text: address, timeout: 2500 }); } }, icon("copy"), address) : null),
-            isRunning(s) ? cardStats(s) : h("div", { class: "server-card-idle small faint", text: s.busyWith ? s.busyWith + "…" : isStopped(s) ? (s.autoStart ? "Starts automatically with the agent" : "Ready to start") : statusOf(s).label + "…" }),
+            isRunning(s) && store.isOnline(s.machine) ? cardStats(s) : cardIdle(s),
             h("footer", { class: "server-card-actions" }, ...quickActions(s)));
 
         card.addEventListener("click", e => { if (!e.target.closest("button, a, input")) navigate(serverPath(s.machine, s.id)); });
         card.addEventListener("keydown", e => { if (e.key === "Enter" && e.target === card) navigate(serverPath(s.machine, s.id)); });
         return card;
     }
+
+    /** A card that isn't showing live numbers: what it's doing, in plain words. */
+    function cardIdle(s) {
+        if (!store.isOnline(s.machine)) {
+            const m = store.machineOf(s.machine);
+            return h("div", { class: "server-card-idle small faint", text: `Last known: ${statusOf(s).label.toLowerCase()} · ${m?.name || s.machine} went offline${m?.lastSeen ? " " + timeAgo(m.lastSeen) : ""}` });
+        }
+        if (s.crashLoopSuspended) {
+            return h("div", { class: "server-card-idle small alert" }, icon("warn"),
+                h("span", {}, "Kept crashing, so auto-restart is paused. ", h("a", { href: serverPath(s.machine, s.id, "logs") }, "Open logs")));
+        }
+        const job = isBusy(s) ? [...store.jobs.values()].find(j => j.machine === s.machine && j.serverId === s.id && j.status === "Running" && j.percent != null) : null;
+        if (job) {
+            return h("div", { class: "server-card-idle progress-idle" },
+                h("div", { class: "row small" }, h("span", { class: "muted truncate", text: job.stage || job.title }), h("b", { class: "num", text: job.percent + "%" })),
+                progressBar(job.percent));
+        }
+        return h("div", { class: "server-card-idle small faint", text: s.busyWith ? s.busyWith + "…" : isStopped(s) ? (s.autoStart ? "Starts automatically with the agent" : "Ready to start") : statusOf(s).label + "…" });
+    }
+
+    const uptimeText = s => isRunning(s) && s.startedAt ? "up " + fmtDuration((Date.now() - Date.parse(s.startedAt)) / 1000) : "";
 
     function serverRow(s) {
         const { cls } = statusOf(s);
@@ -494,7 +500,9 @@ export default async function overview(host, { scope, query }) {
         if (can(s, "Console") && !compact) {
             out.push(h("a", { class: "btn sm ghost", href: serverPath(s.machine, s.id, "console"), title: "Console", "aria-label": `Console for ${s.name}` }, icon("console")));
         }
+        if (!compact && !store.isOnline(s.machine)) out.splice(0, out.length, h("span", { class: "small faint truncate", text: `Back when ${store.machineName(s.machine)} reconnects` }));
         out.push(h("span", { class: "spacer" }));
+        if (!compact && store.isOnline(s.machine) && uptimeText(s)) out.push(h("span", { class: "card-uptime", title: `Running since ${new Date(s.startedAt).toLocaleString()}`, text: uptimeText(s) }));
         out.push(h("button", { class: "btn sm ghost icon-only", "aria-label": `More actions for ${s.name}`, "aria-haspopup": "menu", onclick: e => {
             e.stopPropagation();
             showMenu(e.currentTarget, [
@@ -512,14 +520,14 @@ export default async function overview(host, { scope, query }) {
     }
 
     // ── Live updates ──
-    function repaintAll() { paintHead(); paintKpis(); paintMachines(); paintAttention(); paintServers(); }
+    function repaintAll() { paintHead(); paintKpis(); paintAttention(); paintServers(); }
     const repaint = debounce(repaintAll, 60);
     scope.add(store.on("servers", repaint));
     // The machine list is asked for every 5 s below, which paints its readings: the rest only changes with the machines themselves.
     const fleetNow = () => JSON.stringify([...store.machines.values()].map(m => [m.id, m.name, m.online]));
     let fleetShown = fleetNow();
     scope.add(store.on("machines", () => { if (fleetNow() !== fleetShown) { fleetShown = fleetNow(); repaint(); } }));
-    scope.add(store.on("jobs", debounce(paintAttention, 200)));
+    scope.add(store.on("jobs", debounce(() => { paintAttention(); paintStats(); }, 200)));
     scope.add(store.on("prompts", paintAttention));
     // Metrics arrive every few seconds per server: at most once a second. Sorted by them, the cards can trade places —
     // but not while one of them has the focus.
@@ -542,7 +550,7 @@ export default async function overview(host, { scope, query }) {
         paintHead();
         paintKpis();
         // Not under the keyboard's focus: a screen reader would read the control out again every time.
-        if (!machineStrip.querySelector(":focus-visible")) paintMachines();
+        for (const el of grid.querySelectorAll(".machine-group")) if (!el.contains(document.activeElement) && !el.matches(":active")) el.replaceWith(machineHeading(el.dataset.machine));
         if (!attention.querySelector(":focus-visible")) paintAttention();
     });
 
@@ -572,6 +580,19 @@ function kpiSpark(iconName, label, value, sub, history, kind, max) {
         h("div", { class: "kpi-value num" }, h("b", { text: value })),
         h("div", { class: "kpi-sub small muted truncate", text: sub }),
         h("div", { class: "kpi-spark" }, sparkline(history, kind, max)));
+}
+
+/** Players against slots, with a tick at the most seen in the held history (the last hour). */
+function playersBar(players, max, peak) {
+    const pct = n => Math.min(100, n / max * 100) + "%";
+    return h("span", { class: ["pop-bar", players / max >= 0.9 && "full"], title: `${players} of ${max} · most in the last hour: ${peak}` },
+        h("i", { style: { width: pct(players) } }), peak > players ? h("u", { style: { left: pct(peak) } }) : null);
+}
+
+function miniMeter(kind, label, percent) {
+    const v = Math.round(Math.max(0, Math.min(100, percent || 0)));
+    return h("span", { class: ["mm", kind, v >= 90 && "crit"] },
+        h("span", { text: label }), h("span", { class: "mm-bar" }, h("i", { style: { width: v + "%" } })), h("b", { text: v + "%" }));
 }
 
 function shortCpu(name) {

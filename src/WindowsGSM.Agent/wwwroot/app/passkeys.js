@@ -28,7 +28,9 @@ export async function addPasskey(name) {
             clientDataJSON: toB64url(cred.response.clientDataJSON),
             transports: cred.response.getTransports ? cred.response.getTransports() : [],
         },
-        clientExtensionResults: cred.getClientExtensionResults ? cred.getClientExtensionResults() : {},
+        // We ask for no extensions. Some password managers still return binary results, which JSON turns into {}
+        // and the agent can't read (a bare 400).
+        clientExtensionResults: {},
     };
     return post("/auth/passkeys", { name, response });
 }
@@ -50,7 +52,7 @@ export async function signInWithPasskey(remember = false) {
             signature: toB64url(cred.response.signature),
             userHandle: cred.response.userHandle ? toB64url(cred.response.userHandle) : null,
         },
-        clientExtensionResults: cred.getClientExtensionResults ? cred.getClientExtensionResults() : {},
+        clientExtensionResults: {}, // see addPasskey
     };
     return post("/auth/passkey/login", { token, response, remember });
 }

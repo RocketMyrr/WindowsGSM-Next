@@ -3,6 +3,21 @@
 What changed in each version of WindowsGSM Next. The newest is first. Each version's section is also its release
 notes on GitHub, and the "What's new" text the app shows before you update.
 
+## 2.0.4
+
+The panel:
+
+- **A tidier Overview:** what needs attention comes first (side by side on a wide screen), then the totals, then
+  your servers. With several machines, each machine's CPU, memory and disk sit in the heading above its servers;
+  click a machine's name to show only that one. The row of machine cards is gone.
+- **Server cards say more:** a bar showing how full the server is (with a mark at the most players in the last
+  hour), how long it's been up, how far an update or install has got, when auto-restart is paused because it kept
+  crashing, and, while its machine is offline, what it was last doing.
+- **Signing in with a passkey** no longer fails now and then with "Request failed (400)". Some password managers
+  sent back extra data the agent couldn't read.
+- Dependency updates: AWSSDK.S3, Microsoft.Web.WebView2, Microsoft.CodeAnalysis.CSharp (for plugins), and the test
+  tools.
+
 ## 2.0.3
 
 **Security:** includes .NET 10.0.16, with Microsoft's December fixes. Two of them close holes that could let someone
