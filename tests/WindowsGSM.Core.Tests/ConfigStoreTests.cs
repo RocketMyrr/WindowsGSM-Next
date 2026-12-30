@@ -113,14 +113,16 @@ public class ConfigStoreTests
     }
 
     [Fact]
-    public async Task A_setting_saves_while_something_is_reading_the_config()
+    public void A_setting_saves_while_something_is_reading_the_config()
     {
         WriteRaw("507", "servername=\"Before\"");
         string file = ServerPath.GetServersConfigs("507", "WindowsGSM.cfg");
         var reading = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
-        var letGo = Task.Run(async () => { await Task.Delay(300); reading.Dispose(); });
+        // Its own thread: on a busy build machine a pool task started later than the 3 s the save keeps trying.
+        var letGo = new System.Threading.Thread(() => { System.Threading.Thread.Sleep(300); reading.Dispose(); });
+        letGo.Start();
         ServerConfig.SetSetting("507", ServerConfig.SettingName.ServerName, "After"); // failed with "access denied"
-        await letGo;
+        letGo.Join();
         Assert.Contains("servername=\"After\"", File.ReadAllText(file));
     }
 
