@@ -21,7 +21,7 @@
     <PackageVersion Include="Fido2" Version="4.3.3" />
     <!-- Desktop -->
     <PackageVersion Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" />
-    <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
     <!-- Tests -->
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageVersion Include="xunit" Version="2.9.3" />
